@@ -1,0 +1,604 @@
+// Package service memegang semua aturan bisnis Sellora MVP.
+// Dipakai bersama oleh HTTP API dan worker auto-post.
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"sellora/api/internal/ai"
+	"sellora/api/internal/config"
+	"sellora/api/internal/models"
+	"sellora/api/internal/render"
+	"sellora/api/internal/social"
+	"sellora/api/internal/store"
+)
+
+var (
+	ErrNotFound = errors.New("data tidak ditemukan")
+	ErrInvalid  = errors.New("input tidak valid")
+)
+
+type Service struct {
+	Cfg       config.Config
+	Store     *store.Store
+	AI        ai.Generator
+	Renderer  render.Renderer
+	Publisher social.Publisher
+	Logger    *log.Logger
+}
+
+func New(cfg config.Config, st *store.Store, logger *log.Logger) *Service {
+	if logger == nil {
+		logger = log.Default()
+	}
+	return &Service{
+		Cfg:       cfg,
+		Store:     st,
+		AI:        ai.New(cfg.LLMProvider, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMBaseURL),
+		Renderer:  render.New(cfg.MediaProvider),
+		Publisher: social.New(cfg.SocialDriver, logger),
+		Logger:    logger,
+	}
+}
+
+func now() string { return time.Now().UTC().Format(time.RFC3339) }
+
+func (s *Service) mediaURL(rel string) string {
+	if rel == "" {
+		return ""
+	}
+	return s.Cfg.PublicBaseURL + "/media/" + rel
+}
+
+// ---------- businesses ----------
+
+func (s *Service) CreateBusiness(in models.Business) (models.Business, error) {
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		return models.Business{}, fmt.Errorf("%w: name wajib diisi", ErrInvalid)
+	}
+	if in.Tone == "" {
+		in.Tone = "ramah"
+	}
+	ts := now()
+	res, err := s.Store.DB.Exec(`INSERT INTO businesses (name, category, city, description, tone, whatsapp, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		in.Name, in.Category, in.City, in.Description, in.Tone, in.WhatsApp, ts, ts)
+	if err != nil {
+		return models.Business{}, err
+	}
+	id, _ := res.LastInsertId()
+	return s.GetBusiness(id)
+}
+
+func (s *Service) GetBusiness(id int64) (models.Business, error) {
+	var b models.Business
+	err := s.Store.DB.QueryRow(`SELECT id, name, category, city, description, tone, whatsapp, created_at, updated_at
+		FROM businesses WHERE id = ?`, id).
+		Scan(&b.ID, &b.Name, &b.Category, &b.City, &b.Description, &b.Tone, &b.WhatsApp, &b.CreatedAt, &b.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return models.Business{}, ErrNotFound
+	}
+	return b, err
+}
+
+func (s *Service) ListBusinesses() ([]models.Business, error) {
+	rows, err := s.Store.DB.Query(`SELECT id, name, category, city, description, tone, whatsapp, created_at, updated_at
+		FROM businesses ORDER BY id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []models.Business{}
+	for rows.Next() {
+		var b models.Business
+		if err := rows.Scan(&b.ID, &b.Name, &b.Category, &b.City, &b.Description, &b.Tone, &b.WhatsApp, &b.CreatedAt, &b.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// ---------- products ----------
+
+func (s *Service) CreateProduct(businessID int64, in models.Product) (models.Product, error) {
+	if _, err := s.GetBusiness(businessID); err != nil {
+		return models.Product{}, err
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		return models.Product{}, fmt.Errorf("%w: name wajib diisi", ErrInvalid)
+	}
+	if in.Price < 0 {
+		return models.Product{}, fmt.Errorf("%w: price tidak boleh negatif", ErrInvalid)
+	}
+	res, err := s.Store.DB.Exec(`INSERT INTO products (business_id, name, price, description, photo_path, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, businessID, in.Name, in.Price, in.Description, in.PhotoPath, now())
+	if err != nil {
+		return models.Product{}, err
+	}
+	id, _ := res.LastInsertId()
+	p, err := s.GetProduct(id)
+	if err != nil {
+		return p, err
+	}
+	p.PhotoURL = s.mediaURL(p.PhotoPath)
+	return p, nil
+}
+
+func (s *Service) GetProduct(id int64) (models.Product, error) {
+	var p models.Product
+	err := s.Store.DB.QueryRow(`SELECT id, business_id, name, price, description, photo_path, created_at
+		FROM products WHERE id = ?`, id).
+		Scan(&p.ID, &p.BusinessID, &p.Name, &p.Price, &p.Description, &p.PhotoPath, &p.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return models.Product{}, ErrNotFound
+	}
+	return p, err
+}
+
+func (s *Service) ListProducts(businessID int64) ([]models.Product, error) {
+	rows, err := s.Store.DB.Query(`SELECT id, business_id, name, price, description, photo_path, created_at
+		FROM products WHERE business_id = ? ORDER BY id`, businessID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []models.Product{}
+	for rows.Next() {
+		var p models.Product
+		if err := rows.Scan(&p.ID, &p.BusinessID, &p.Name, &p.Price, &p.Description, &p.PhotoPath, &p.CreatedAt); err != nil {
+			return nil, err
+		}
+		p.PhotoURL = s.mediaURL(p.PhotoPath)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// ---------- templates ----------
+
+func (s *Service) ListTemplates() ([]models.Template, error) {
+	rows, err := s.Store.DB.Query(`SELECT id, code, name, layout, bg_color, text_color FROM content_templates ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []models.Template{}
+	for rows.Next() {
+		var t models.Template
+		if err := rows.Scan(&t.ID, &t.Code, &t.Name, &t.Layout, &t.BgColor, &t.TextColor); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) templateByCode(code string) (models.Template, error) {
+	var t models.Template
+	var err error
+	if strings.TrimSpace(code) == "" {
+		err = s.Store.DB.QueryRow(`SELECT id, code, name, layout, bg_color, text_color FROM content_templates ORDER BY id LIMIT 1`).
+			Scan(&t.ID, &t.Code, &t.Name, &t.Layout, &t.BgColor, &t.TextColor)
+	} else {
+		err = s.Store.DB.QueryRow(`SELECT id, code, name, layout, bg_color, text_color FROM content_templates WHERE code = ?`, code).
+			Scan(&t.ID, &t.Code, &t.Name, &t.Layout, &t.BgColor, &t.TextColor)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return models.Template{}, ErrNotFound
+	}
+	return t, err
+}
+
+// ---------- social accounts ----------
+
+func (s *Service) AddSocialAccount(businessID int64, in models.SocialAccount, accessToken string) (models.SocialAccount, error) {
+	if in.Platform != "instagram" && in.Platform != "facebook" {
+		return models.SocialAccount{}, fmt.Errorf("%w: platform harus instagram atau facebook", ErrInvalid)
+	}
+	if _, err := s.GetBusiness(businessID); err != nil {
+		return models.SocialAccount{}, err
+	}
+	_, err := s.Store.DB.Exec(`INSERT INTO social_accounts (business_id, platform, account_name, external_id, access_token, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (business_id, platform) DO UPDATE SET
+			account_name = excluded.account_name,
+			external_id = excluded.external_id,
+			access_token = excluded.access_token`,
+		businessID, in.Platform, in.AccountName, in.ExternalID, accessToken, now())
+	if err != nil {
+		return models.SocialAccount{}, err
+	}
+	return s.socialAccount(businessID, in.Platform)
+}
+
+func (s *Service) socialAccount(businessID int64, platform string) (models.SocialAccount, error) {
+	var a models.SocialAccount
+	err := s.Store.DB.QueryRow(`SELECT id, business_id, platform, account_name, external_id, status, created_at
+		FROM social_accounts WHERE business_id = ? AND platform = ?`, businessID, platform).
+		Scan(&a.ID, &a.BusinessID, &a.Platform, &a.AccountName, &a.ExternalID, &a.Status, &a.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return models.SocialAccount{}, ErrNotFound
+	}
+	return a, err
+}
+
+func (s *Service) socialToken(businessID int64, platform string) (token, externalID string) {
+	row := s.Store.DB.QueryRow(`SELECT access_token, external_id FROM social_accounts
+		WHERE business_id = ? AND platform = ? AND status = 'active'`, businessID, platform)
+	_ = row.Scan(&token, &externalID)
+	return token, externalID
+}
+
+// ---------- uploads ----------
+
+// SaveUpload menyimpan berkas ke DATA_DIR/uploads dan mengembalikan path relatif.
+func (s *Service) SaveUpload(ext string, data []byte) (string, error) {
+	ext = strings.ToLower(ext)
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".webp", ".svg":
+	default:
+		return "", fmt.Errorf("%w: ekstensi gambar tidak didukung", ErrInvalid)
+	}
+	if len(data) == 0 {
+		return "", fmt.Errorf("%w: berkas kosong", ErrInvalid)
+	}
+	if len(data) > 5<<20 {
+		return "", fmt.Errorf("%w: berkas lebih dari 5MB", ErrInvalid)
+	}
+
+	name := randomName() + ext
+	if err := writeFile(filepath.Join(s.Cfg.UploadsDir(), name), data); err != nil {
+		return "", err
+	}
+	return "uploads/" + name, nil
+}
+
+func randomName() string {
+	buf := make([]byte, 8)
+	_, _ = rand.Read(buf)
+	return hex.EncodeToString(buf)
+}
+
+// ---------- posts ----------
+
+func (s *Service) GenerateSchedule(businessID int64, days int, platform, templateCode string) ([]models.Post, error) {
+	if days < 1 || days > 31 {
+		return nil, fmt.Errorf("%w: days harus 1-31", ErrInvalid)
+	}
+	if platform == "" {
+		platform = "instagram"
+	}
+	business, err := s.GetBusiness(businessID)
+	if err != nil {
+		return nil, err
+	}
+	products, err := s.ListProducts(businessID)
+	if err != nil {
+		return nil, err
+	}
+	if len(products) == 0 {
+		return nil, fmt.Errorf("%w: tambahkan produk dulu sebelum bikin jadwal", ErrInvalid)
+	}
+	tpl, err := s.templateByCode(templateCode)
+	if err != nil {
+		return nil, err
+	}
+
+	ctx := context.Background()
+	out := []models.Post{}
+	start := time.Now().AddDate(0, 0, 1)
+
+	for i := 0; i < days; i++ {
+		day := start.AddDate(0, 0, i)
+		product := products[i%len(products)]
+
+		draft, err := s.AI.Generate(ctx, ai.Request{
+			BusinessName: business.Name,
+			Category:     business.Category,
+			City:         business.City,
+			Tone:         business.Tone,
+			ProductName:  product.Name,
+			Price:        product.Price,
+			Day:          day,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		ts := now()
+		res, err := s.Store.DB.Exec(`INSERT INTO content_posts
+			(business_id, product_id, template_id, platform, hook, caption, hashtags, local_moment, status, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			businessID, product.ID, tpl.ID, platform, draft.Hook, draft.Caption, draft.Hashtags, draft.LocalMoment, models.StatusDraft, ts, ts)
+		if err != nil {
+			return nil, err
+		}
+		postID, _ := res.LastInsertId()
+
+		posterRel := fmt.Sprintf("posters/post-%d.svg", postID)
+		photoFile := ""
+		if product.PhotoPath != "" {
+			photoFile = filepath.Join(s.Cfg.DataDir, filepath.FromSlash(product.PhotoPath))
+		}
+		price := ""
+		if product.Price > 0 {
+			price = fmt.Sprintf("Rp%s", aiPrice(product.Price))
+		}
+		if err := s.Renderer.Render(ctx, render.Request{
+			Layout:       tpl.Layout,
+			BusinessName: business.Name,
+			Hook:         draft.Hook,
+			ProductName:  product.Name,
+			Price:        price,
+			Hashtags:     draft.Hashtags,
+			PhotoFile:    photoFile,
+			BgColor:      tpl.BgColor,
+			TextColor:    tpl.TextColor,
+		}, filepath.Join(s.Cfg.DataDir, filepath.FromSlash(posterRel))); err != nil {
+			return nil, err
+		}
+
+		if err := s.updatePoster(postID, posterRel); err != nil {
+			return nil, err
+		}
+		if err := s.addLog(postID, "ai", "", models.StatusDraft, "draf dibuat AI"); err != nil {
+			return nil, err
+		}
+
+		post, err := s.GetPost(postID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, post)
+	}
+
+	return out, nil
+}
+
+func (s *Service) updatePoster(postID int64, rel string) error {
+	_, err := s.Store.DB.Exec(`UPDATE content_posts SET poster_path = ?, updated_at = ? WHERE id = ?`, rel, now(), postID)
+	return err
+}
+
+const postColumns = `id, business_id, product_id, template_id, platform, hook, caption, hashtags, local_moment,
+	scheduled_at, status, poster_path, remote_post_id, error_message, created_at, updated_at`
+
+type scanner interface{ Scan(dest ...any) error }
+
+func (s *Service) scanPost(row scanner) (models.Post, error) {
+	var p models.Post
+	var productID, templateID sql.NullInt64
+	err := row.Scan(&p.ID, &p.BusinessID, &productID, &templateID, &p.Platform, &p.Hook, &p.Caption,
+		&p.Hashtags, &p.LocalMoment, &p.ScheduledAt, &p.Status, &p.PosterPath, &p.RemotePostID,
+		&p.ErrorMessage, &p.CreatedAt, &p.UpdatedAt)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if productID.Valid {
+		v := productID.Int64
+		p.ProductID = &v
+	}
+	if templateID.Valid {
+		v := templateID.Int64
+		p.TemplateID = &v
+	}
+	p.PosterURL = s.mediaURL(p.PosterPath)
+	return p, nil
+}
+
+func (s *Service) GetPost(id int64) (models.Post, error) {
+	p, err := s.scanPost(s.Store.DB.QueryRow(`SELECT `+postColumns+` FROM content_posts WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return models.Post{}, ErrNotFound
+	}
+	return p, err
+}
+
+func (s *Service) ListPosts(businessID int64, status string) ([]models.Post, error) {
+	query := `SELECT ` + postColumns + ` FROM content_posts WHERE 1 = 1`
+	args := []any{}
+	if businessID > 0 {
+		query += ` AND business_id = ?`
+		args = append(args, businessID)
+	}
+	if status != "" {
+		query += ` AND status = ?`
+		args = append(args, status)
+	}
+	query += ` ORDER BY id DESC`
+
+	rows, err := s.Store.DB.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []models.Post{}
+	for rows.Next() {
+		p, err := s.scanPost(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// Approve: draft -> approved.
+func (s *Service) Approve(postID int64, actor, note string) (models.Post, error) {
+	post, err := s.GetPost(postID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if post.Status != models.StatusDraft {
+		return models.Post{}, fmt.Errorf("%w: hanya draf yang bisa di-approve (status: %s)", ErrInvalid, post.Status)
+	}
+	if err := s.setStatus(postID, models.StatusApproved, "", ""); err != nil {
+		return models.Post{}, err
+	}
+	if err := s.addLog(postID, actorOr(actor), models.StatusDraft, models.StatusApproved, note); err != nil {
+		return models.Post{}, err
+	}
+	return s.GetPost(postID)
+}
+
+// SchedulePost: approved -> scheduled.
+func (s *Service) SchedulePost(postID int64, scheduledAt time.Time, actor, note string) (models.Post, error) {
+	post, err := s.GetPost(postID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if post.Status != models.StatusApproved {
+		return models.Post{}, fmt.Errorf("%w: hanya post approved yang bisa dijadwalkan (status: %s)", ErrInvalid, post.Status)
+	}
+	if scheduledAt.IsZero() {
+		return models.Post{}, fmt.Errorf("%w: scheduled_at wajib diisi", ErrInvalid)
+	}
+
+	when := scheduledAt.UTC().Format(time.RFC3339)
+	if _, err := s.Store.DB.Exec(`UPDATE content_posts SET status = ?, scheduled_at = ?, updated_at = ? WHERE id = ?`,
+		models.StatusScheduled, when, now(), postID); err != nil {
+		return models.Post{}, err
+	}
+	if err := s.addLog(postID, actorOr(actor), models.StatusApproved, models.StatusScheduled, note); err != nil {
+		return models.Post{}, err
+	}
+	return s.GetPost(postID)
+}
+
+type PublishResult struct {
+	PostID  int64  `json:"post_id"`
+	Status  string `json:"status"`
+	Remote  string `json:"remote_post_id"`
+	Error   string `json:"error,omitempty"`
+}
+
+// PublishDue mengambil post scheduled yang sudah jatuh tempo lalu mempublikasikannya.
+func (s *Service) PublishDue(ctx context.Context, limit int) ([]PublishResult, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	rows, err := s.Store.DB.Query(`SELECT `+postColumns+` FROM content_posts
+		WHERE status = ? AND scheduled_at != '' AND scheduled_at <= ?
+		ORDER BY scheduled_at LIMIT ?`, models.StatusScheduled, now(), limit)
+	if err != nil {
+		return nil, err
+	}
+	due := []models.Post{}
+	for rows.Next() {
+		p, err := s.scanPost(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		due = append(due, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	results := []PublishResult{}
+	for _, post := range due {
+		token, externalID := s.socialToken(post.BusinessID, post.Platform)
+		imagePath := filepath.Join(s.Cfg.DataDir, filepath.FromSlash(post.PosterPath))
+
+		remoteID, pubErr := s.Publisher.Publish(ctx, social.PublishRequest{
+			PostID:      post.ID,
+			Platform:    post.Platform,
+			Caption:     post.Caption + "\n\n" + post.Hashtags,
+			ImagePath:   imagePath,
+			AccessToken: token,
+			ExternalID:  externalID,
+		})
+
+		res := PublishResult{PostID: post.ID}
+		if pubErr != nil {
+			if err := s.setStatus(post.ID, models.StatusFailed, "", pubErr.Error()); err != nil {
+				return results, err
+			}
+			if err := s.addLog(post.ID, "system", models.StatusScheduled, models.StatusFailed, pubErr.Error()); err != nil {
+				return results, err
+			}
+			res.Status = models.StatusFailed
+			res.Error = pubErr.Error()
+		} else {
+			if err := s.setStatus(post.ID, models.StatusPosted, remoteID, ""); err != nil {
+				return results, err
+			}
+			if err := s.addLog(post.ID, "system", models.StatusScheduled, models.StatusPosted, "publikasi sukses"); err != nil {
+				return results, err
+			}
+			res.Status = models.StatusPosted
+			res.Remote = remoteID
+		}
+		results = append(results, res)
+	}
+
+	return results, nil
+}
+
+func (s *Service) setStatus(postID int64, status, remoteID, errMsg string) error {
+	if remoteID != "" {
+		_, err := s.Store.DB.Exec(`UPDATE content_posts SET status = ?, remote_post_id = ?, updated_at = ? WHERE id = ?`,
+			status, remoteID, now(), postID)
+		return err
+	}
+	if errMsg != "" {
+		_, err := s.Store.DB.Exec(`UPDATE content_posts SET status = ?, error_message = ?, updated_at = ? WHERE id = ?`,
+			status, errMsg, now(), postID)
+		return err
+	}
+	_, err := s.Store.DB.Exec(`UPDATE content_posts SET status = ?, updated_at = ? WHERE id = ?`, status, now(), postID)
+	return err
+}
+
+func (s *Service) addLog(postID int64, actor, from, to, note string) error {
+	_, err := s.Store.DB.Exec(`INSERT INTO approval_logs (post_id, actor, from_status, to_status, note, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, postID, actor, from, to, note, now())
+	return err
+}
+
+func (s *Service) ListLogs(postID int64) ([]models.ApprovalLog, error) {
+	if _, err := s.GetPost(postID); err != nil {
+		return nil, err
+	}
+	rows, err := s.Store.DB.Query(`SELECT id, post_id, actor, from_status, to_status, note, created_at
+		FROM approval_logs WHERE post_id = ? ORDER BY id`, postID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []models.ApprovalLog{}
+	for rows.Next() {
+		var l models.ApprovalLog
+		if err := rows.Scan(&l.ID, &l.PostID, &l.Actor, &l.FromStatus, &l.ToStatus, &l.Note, &l.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+func actorOr(actor string) string {
+	if strings.TrimSpace(actor) == "" {
+		return "owner"
+	}
+	return actor
+}

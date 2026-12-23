@@ -1,0 +1,10 @@
+# data runtime: database SQLite, upload, poster
+data/
+backend/.env
+backend/bin/
+*.exe
+
+# frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env

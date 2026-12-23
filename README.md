@@ -1,21 +1,31 @@
 # Sellora
 
-Starter project Sellora: backend API Go + Fiber v2 dan frontend React + Vite + Tailwind CSS v4.
-Keduanya masih berupa kerangka awal, belum ada fitur bisnis.
+Asisten konten UMKM: jadwal konten mingguan dari AI, poster otomatis yang menempel foto asli produk, lalu auto-post ke media sosial setelah di-approval.
+
+MVP jalan penuh tanpa API key berbayar dan tanpa Docker: AI, renderer poster, dan publisher punya adapter mock/dry-run yang bisa ditukar lewat env.
 
 ## Struktur
 
 ```
 sellora/
-├── backend/          API Go (Fiber v2)
-│   ├── api/main.go   entry point, routing, graceful shutdown
-│   ├── .env.example  contoh konfigurasi
-│   └── README.md     dokumentasi backend
-└── frontend/         React 19 + Vite 8 + Tailwind CSS v4
-    ├── src/main.jsx  entry React
-    ├── src/app/app.jsx  komponen App
-    ├── src/styles/global.css  Tailwind + variabel tema
-    └── README.md     dokumentasi frontend
+├── docs/
+│   ├── arsitektur.md            peta folder, keputusan stack, alur status
+│   ├── erd.md                   ERD + catatan tabel
+│   └── checklist-verifikasi.md  langkah uji end-to-end
+├── backend/                     Go 1.22 + Fiber v2
+│   ├── api/main.go              server HTTP
+│   ├── cmd/worker/main.go       worker auto-post
+│   ├── db/schema.sql, seed.sql  skema (di-embed ke biner) + template bawaan
+│   ├── internal/ai              Generator + Mock
+│   ├── internal/render          Renderer + Mock (SVG, foto produk ditempel)
+│   ├── internal/social          Publisher + DryRun
+│   ├── internal/service         aturan bisnis + transisi status
+│   ├── internal/httpapi         router Fiber
+│   └── .env.example
+├── frontend/                    React 19 + Vite 8 + Tailwind CSS v4
+│   ├── src/app/app.jsx          dashboard MVP
+│   └── .env.example
+└── data/                        dibuat otomatis: sellora.db, uploads/, posters/
 ```
 
 ## Prasyarat
@@ -24,7 +34,9 @@ sellora/
 - Node.js 20 atau lebih baru (Vite 8)
 - npm
 
-## Backend
+## Menjalankan
+
+Backend (terminal 1):
 
 ```bash
 cd backend
@@ -33,45 +45,58 @@ go mod tidy
 go run ./api
 ```
 
-Server jalan di `http://localhost:3000`.
+Worker auto-post (terminal 2):
 
-### Environment
+```bash
+cd backend
+go run ./cmd/worker
+```
 
-- `HOST` — alamat bind, default `0.0.0.0`
-- `PORT` — port, default `3000`
-- `CORS_ORIGINS` — origin yang diizinkan, dipisah koma; `*` untuk development
-
-### Endpoint
-
-- `GET /` — metadata layanan
-- `GET /health` — liveness check
-- `GET /ready` — readiness check
-- `GET /api/v1/health` — health check versi API
-
-Format error konsisten: `{ "error": "<pesan status>", "message": "<detail>" }`.
-Server menangani `SIGINT`/`SIGTERM` dengan graceful shutdown maksimal 10 detik.
-
-## Frontend
+Frontend (terminal 3):
 
 ```bash
 cd frontend
+cp .env.example .env
 npm install
 npm run dev
 ```
 
-Dev server jalan di `http://localhost:5173`, sudah cocok dengan `CORS_ORIGINS` bawaan backend.
+Buka `http://localhost:5173`, API di `http://localhost:3000`. Urutan uji lengkap ada di `docs/checklist-verifikasi.md`.
 
-### Skrip
+## Alur konten
 
-- `npm run dev` — jalankan Vite dev server
+```
+draft ──approve──▶ approved ──schedule──▶ scheduled ──worker──▶ posted / failed
+```
+
+1. `POST /api/v1/businesses` — profil usaha
+2. `POST /api/v1/uploads` + `POST /api/v1/businesses/:id/products` — produk dan foto asli
+3. `POST /api/v1/businesses/:id/schedule` — AI bikin draf (hook, caption, hashtag, momen lokal) + poster SVG
+4. `POST /api/v1/posts/:id/approve` — setujui
+5. `POST /api/v1/posts/:id/schedule` — jadwalkan; worker mengirim saat waktunya (`SOCIAL_DRIVER=dry-run`)
+
+Semua perpindahan status tercatat di `approval_logs` dan bisa dibaca di `GET /api/v1/posts/:id/logs`.
+
+## Environment backend
+
+- `HOST`, `PORT`, `CORS_ORIGINS`, `PUBLIC_BASE_URL`
+- `DATA_DIR`, `DB_PATH` — folder data runtime dan berkas SQLite
+- `QUEUE_POLL_SECONDS` — interval polling worker
+- `LLM_PROVIDER` (`mock`), `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`
+- `MEDIA_PROVIDER` (`mock`), `SOCIAL_DRIVER` (`dry-run`), `AUTO_POST_DRY_RUN`
+- `META_*`, `IG_ACCESS_TOKEN`, `FB_PAGE_ACCESS_TOKEN`, `FB_PAGE_ID` — disiapkan untuk fase integrasi Meta
+
+## Frontend
+
+- `npm run dev` — Vite dev server di `http://localhost:5173`
 - `npm run build` — build produksi ke `dist/`
 - `npm run preview` — pratinjau hasil build
-- `npm run lint` — jalankan ESLint
+- `npm run lint` — ESLint
 
-Tailwind v4 dipasang lewat plugin Vite (`@tailwindcss/vite`), tanpa `tailwind.config.js`.
-Tema terang/gelap mengikuti `prefers-color-scheme` lewat variabel di `src/styles/global.css`.
+Tailwind v4 lewat plugin Vite (`@tailwindcss/vite`), tanpa `tailwind.config.js`. Base URL API diatur lewat `VITE_API_URL`.
 
-## Status
+## Status MVP
 
-Kerangka awal: hanya health check di backend dan halaman contoh di frontend.
-Belum ada database, autentikasi, maupun endpoint domain.
+Sudah ada: CRUD usaha + produk, upload foto, jadwal konten AI (mock), poster SVG (mock), transisi approval, worker auto-post (dry-run), dashboard.
+
+Belum ada (sengaja): integrasi Meta Graph API asli, LLM berbayar, WhatsApp companion, autentikasi, upload CSV.

@@ -1,0 +1,82 @@
+-- Skema awal Sellora MVP (SQLite).
+-- Semua timestamp berupa teks RFC3339 UTC supaya bisa dibandingkan langsung di SQL.
+
+CREATE TABLE IF NOT EXISTS businesses (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT NOT NULL,
+  category    TEXT NOT NULL DEFAULT '',
+  city        TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  tone        TEXT NOT NULL DEFAULT 'ramah',
+  whatsapp    TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS products (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  price       INTEGER NOT NULL DEFAULT 0,
+  description TEXT NOT NULL DEFAULT '',
+  photo_path  TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_products_business ON products(business_id);
+
+CREATE TABLE IF NOT EXISTS content_templates (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  code       TEXT NOT NULL UNIQUE,
+  name       TEXT NOT NULL,
+  layout     TEXT NOT NULL DEFAULT 'promo',
+  bg_color   TEXT NOT NULL DEFAULT '#ffffff',
+  text_color TEXT NOT NULL DEFAULT '#111827',
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS social_accounts (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  business_id      INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  platform         TEXT NOT NULL CHECK (platform IN ('instagram', 'facebook')),
+  account_name     TEXT NOT NULL DEFAULT '',
+  external_id      TEXT NOT NULL DEFAULT '',
+  access_token     TEXT NOT NULL DEFAULT '',
+  token_expires_at TEXT NOT NULL DEFAULT '',
+  status           TEXT NOT NULL DEFAULT 'active',
+  created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  UNIQUE (business_id, platform)
+);
+
+-- Antrean publikasi = baris berstatus 'scheduled' dengan scheduled_at <= sekarang.
+CREATE TABLE IF NOT EXISTS content_posts (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  business_id   INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  product_id    INTEGER REFERENCES products(id) ON DELETE SET NULL,
+  template_id   INTEGER REFERENCES content_templates(id) ON DELETE SET NULL,
+  platform      TEXT NOT NULL DEFAULT 'instagram',
+  hook          TEXT NOT NULL DEFAULT '',
+  caption       TEXT NOT NULL DEFAULT '',
+  hashtags      TEXT NOT NULL DEFAULT '',
+  local_moment  TEXT NOT NULL DEFAULT '',
+  scheduled_at  TEXT NOT NULL DEFAULT '',
+  status        TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'approved', 'scheduled', 'posted', 'failed')),
+  poster_path   TEXT NOT NULL DEFAULT '',
+  remote_post_id TEXT NOT NULL DEFAULT '',
+  error_message TEXT NOT NULL DEFAULT '',
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_posts_business ON content_posts(business_id);
+CREATE INDEX IF NOT EXISTS idx_posts_due ON content_posts(status, scheduled_at);
+
+CREATE TABLE IF NOT EXISTS approval_logs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  post_id     INTEGER NOT NULL REFERENCES content_posts(id) ON DELETE CASCADE,
+  actor       TEXT NOT NULL DEFAULT 'system',
+  from_status TEXT NOT NULL DEFAULT '',
+  to_status   TEXT NOT NULL,
+  note        TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_logs_post ON approval_logs(post_id);

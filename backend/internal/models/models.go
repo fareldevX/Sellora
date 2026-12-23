@@ -1,0 +1,82 @@
+// Package models berisi struct yang dipakai bersama API, service, dan worker.
+package models
+
+const (
+	StatusDraft     = "draft"
+	StatusApproved  = "approved"
+	StatusScheduled = "scheduled"
+	StatusPosted    = "posted"
+	StatusFailed    = "failed"
+)
+
+type Business struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Category    string `json:"category"`
+	City        string `json:"city"`
+	Description string `json:"description"`
+	Tone        string `json:"tone"`
+	WhatsApp    string `json:"whatsapp"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+type Product struct {
+	ID          int64  `json:"id"`
+	BusinessID  int64  `json:"business_id"`
+	Name        string `json:"name"`
+	Price       int    `json:"price"`
+	Description string `json:"description"`
+	PhotoPath   string `json:"photo_path"`
+	PhotoURL    string `json:"photo_url"`
+	CreatedAt   string `json:"created_at"`
+}
+
+type Template struct {
+	ID        int64  `json:"id"`
+	Code      string `json:"code"`
+	Name      string `json:"name"`
+	Layout    string `json:"layout"`
+	BgColor   string `json:"bg_color"`
+	TextColor string `json:"text_color"`
+}
+
+type Post struct {
+	ID           int64  `json:"id"`
+	BusinessID   int64  `json:"business_id"`
+	ProductID    *int64 `json:"product_id"`
+	TemplateID   *int64 `json:"template_id"`
+	Platform     string `json:"platform"`
+	Hook         string `json:"hook"`
+	Caption      string `json:"caption"`
+	Hashtags     string `json:"hashtags"`
+	LocalMoment  string `json:"local_moment"`
+	ScheduledAt  string `json:"scheduled_at"`
+	Status       string `json:"status"`
+	PosterPath   string `json:"poster_path"`
+	PosterURL    string `json:"poster_url"`
+	RemotePostID string `json:"remote_post_id"`
+	ErrorMessage string `json:"error_message"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
+}
+
+type SocialAccount struct {
+	ID          int64  `json:"id"`
+	BusinessID  int64  `json:"business_id"`
+	Platform    string `json:"platform"`
+	AccountName string `json:"account_name"`
+	ExternalID  string `json:"external_id"`
+	Status      string `json:"status"`
+	CreatedAt   string `json:"created_at"`
+}
+
+type ApprovalLog struct {
+	ID         int64  `json:"id"`
+	PostID     int64  `json:"post_id"`
+	Actor      string `json:"actor"`
+	FromStatus string `json:"from_status"`
+	ToStatus   string `json:"to_status"`
+	Note       string `json:"note"`
+	CreatedAt  string `json:"created_at"`
+}

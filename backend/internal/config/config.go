@@ -1,0 +1,71 @@
+// Package config membaca konfigurasi dari environment / berkas .env.
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/joho/godotenv"
+)
+
+type Config struct {
+	Host          string
+	Port          int
+	CORSOrigins   string
+	PublicBaseURL string
+	DataDir       string
+	DBPath        string
+	QueuePoll     int
+	LLMProvider   string
+	LLMAPIKey     string
+	LLMModel      string
+	LLMBaseURL    string
+	MediaProvider string
+	SocialDriver  string
+	DryRun        bool
+}
+
+func Load() Config {
+	_ = godotenv.Load()
+
+	dataDir := env("DATA_DIR", "../data")
+
+	return Config{
+		Host:          env("HOST", "0.0.0.0"),
+		Port:          intEnv("PORT", 3000),
+		CORSOrigins:   env("CORS_ORIGINS", "http://localhost:5173"),
+		PublicBaseURL: strings.TrimRight(env("PUBLIC_BASE_URL", "http://localhost:3000"), "/"),
+		DataDir:       dataDir,
+		DBPath:        env("DB_PATH", filepath.Join(dataDir, "sellora.db")),
+		QueuePoll:     intEnv("QUEUE_POLL_SECONDS", 5),
+		LLMProvider:   env("LLM_PROVIDER", "mock"),
+		LLMAPIKey:     os.Getenv("LLM_API_KEY"),
+		LLMModel:      env("LLM_MODEL", ""),
+		LLMBaseURL:    env("LLM_BASE_URL", ""),
+		MediaProvider: env("MEDIA_PROVIDER", "mock"),
+		SocialDriver:  env("SOCIAL_DRIVER", "dry-run"),
+		DryRun:        env("AUTO_POST_DRY_RUN", "true") == "true",
+	}
+}
+
+func (c Config) Addr() string { return c.Host + ":" + strconv.Itoa(c.Port) }
+
+func (c Config) UploadsDir() string { return filepath.Join(c.DataDir, "uploads") }
+
+func (c Config) PostersDir() string { return filepath.Join(c.DataDir, "posters") }
+
+func env(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func intEnv(key string, fallback int) int {
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv(key))); err == nil && v > 0 {
+		return v
+	}
+	return fallback
+}
