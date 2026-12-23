@@ -71,9 +71,16 @@ draft ──approve──▶ approved ──schedule──▶ scheduled ──wo
 
 1. `POST /api/v1/businesses` — profil usaha
 2. `POST /api/v1/uploads` + `POST /api/v1/businesses/:id/products` — produk dan foto asli
-3. `POST /api/v1/businesses/:id/schedule` — AI bikin draf (hook, caption, hashtag, momen lokal) + poster SVG
+3. `POST /api/v1/businesses/:id/schedule` — AI bikin kalender (hari_ke, jam_posting, jenis_konten, hook, caption, hashtag, momen lokal, teks visual) + poster PNG dari foto asli produk. `scheduled_at` draf terisi otomatis dari slot rencana.
 4. `POST /api/v1/posts/:id/approve` — setujui
-5. `POST /api/v1/posts/:id/schedule` — jadwalkan; worker mengirim saat waktunya (`SOCIAL_DRIVER=dry-run`)
+5. `POST /api/v1/posts/:id/schedule` — jadwalkan; tanpa `scheduled_at` pakai slot rencana. Worker mengirim saat waktunya (`SOCIAL_DRIVER=dry-run`)
+
+Endpoint pendukung:
+
+- `POST /api/v1/businesses/:id/products/import` — body `{"csv":"nama,harga,deskripsi\n..."}` (koma atau titik koma)
+- `POST /api/v1/ocr/menu` — multipart `file`, mock OCR/LLM vision selebaran menu (balasan `source: "mock"`)
+- `POST /api/v1/businesses/:id/whatsapp/notify` — susun pesan pengingat WhatsApp (mock)
+- `POST /api/v1/whatsapp/webhook` — body `{"from":"0812...","message":"1"}`; `1`/SETUJU → post terdekat di-approve lalu dijadwalkan, `2`/TOLAK → balasan tanpa ubah status
 
 Semua perpindahan status tercatat di `approval_logs` dan bisa dibaca di `GET /api/v1/posts/:id/logs`.
 

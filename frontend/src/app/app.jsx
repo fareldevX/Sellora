@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import ContentCalendar from './ContentCalendar.jsx'
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
@@ -26,6 +27,7 @@ function App() {
   const [posts, setPosts] = useState([])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [preview, setPreview] = useState(null)
 
   const loadBusinesses = useCallback(async () => {
     const items = await api('/api/v1/businesses')
@@ -131,7 +133,7 @@ function App() {
     run(`Jadwalkan post ${post.id}`, async () => {
       await api(`/api/v1/posts/${post.id}/schedule`, {
         method: 'POST',
-        body: JSON.stringify({ scheduled_at: new Date().toISOString(), actor: 'dashboard' }),
+        body: JSON.stringify({ actor: 'dashboard' }),
       })
       await loadPosts(businessId)
     })
@@ -189,8 +191,8 @@ function App() {
         </form>
       </section>
 
-      <section className="mb-6 rounded-xl border border-slate-200 p-4">
-        <h2 className="mb-3 font-semibold text-slate-900">3. Jadwal konten</h2>
+      <section className="mb-6 space-y-3 rounded-xl border border-slate-200 p-4">
+        <h2 className="font-semibold text-slate-900">3. Jadwal konten</h2>
         <button
           disabled={busy || !businessId}
           onClick={generate}
@@ -198,7 +200,31 @@ function App() {
         >
           Buat jadwal 7 hari
         </button>
+        {posts.length > 0 && (
+          <ContentCalendar
+            posts={posts}
+            busy={busy}
+            onApprove={approve}
+            onSchedule={scheduleNow}
+            onOpen={setPreview}
+          />
+        )}
       </section>
+
+      {preview && (
+        <section className="mb-6 rounded-xl border border-violet-300 bg-violet-50 p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-semibold text-slate-900">Detail poster #{preview.id}</h2>
+            <button onClick={() => setPreview(null)} className="text-sm text-violet-700 underline">
+              tutup
+            </button>
+          </div>
+          <img src={preview.poster_url} alt={`Poster detail ${preview.id}`} className="w-full rounded-lg border border-slate-200" />
+          <p className="mt-2 text-xs text-slate-600">
+            {preview.day_index ? `Hari ${preview.day_index} · ${preview.post_time} · ${preview.content_type}` : preview.platform}
+          </p>
+        </section>
+      )}
 
       <section className="space-y-3">
         <h2 className="font-semibold text-slate-900">4. Antrean konten ({posts.length})</h2>

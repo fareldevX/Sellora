@@ -58,6 +58,10 @@ CREATE TABLE IF NOT EXISTS content_posts (
   caption       TEXT NOT NULL DEFAULT '',
   hashtags      TEXT NOT NULL DEFAULT '',
   local_moment  TEXT NOT NULL DEFAULT '',
+  day_index     INTEGER NOT NULL DEFAULT 0,
+  post_time     TEXT NOT NULL DEFAULT '',
+  content_type  TEXT NOT NULL DEFAULT '',
+  visual_text   TEXT NOT NULL DEFAULT '',
   scheduled_at  TEXT NOT NULL DEFAULT '',
   status        TEXT NOT NULL DEFAULT 'draft'
                 CHECK (status IN ('draft', 'approved', 'scheduled', 'posted', 'failed')),

@@ -305,6 +305,7 @@ func (s *Service) GenerateSchedule(businessID int64, days int, platform, templat
 
 	for i := 0; i < days; i++ {
 		day := start.AddDate(0, 0, i)
+		dayIndex := i + 1
 		product := products[i%len(products)]
 
 		draft, err := s.AI.Generate(ctx, ai.Request{
@@ -315,36 +316,39 @@ func (s *Service) GenerateSchedule(businessID int64, days int, platform, templat
 			ProductName:  product.Name,
 			Price:        product.Price,
 			Day:          day,
+			DayIndex:     dayIndex,
 		})
 		if err != nil {
 			return nil, err
 		}
 
+		slot := slotTime(draft.PostTime)
+		planned := time.Date(day.Year(), day.Month(), day.Day(), slot.Hour(), slot.Minute(), 0, 0, time.Local).
+			UTC().Format(time.RFC3339)
+
 		ts := now()
 		res, err := s.Store.DB.Exec(`INSERT INTO content_posts
-			(business_id, product_id, template_id, platform, hook, caption, hashtags, local_moment, status, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			businessID, product.ID, tpl.ID, platform, draft.Hook, draft.Caption, draft.Hashtags, draft.LocalMoment, models.StatusDraft, ts, ts)
+			(business_id, product_id, template_id, platform, hook, caption, hashtags, local_moment,
+			 day_index, post_time, content_type, visual_text, scheduled_at, status, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			businessID, product.ID, tpl.ID, platform, draft.Hook, draft.Caption, draft.Hashtags, draft.LocalMoment,
+			dayIndex, draft.PostTime, draft.ContentType, draft.VisualText, planned, models.StatusDraft, ts, ts)
 		if err != nil {
 			return nil, err
 		}
 		postID, _ := res.LastInsertId()
 
-		posterRel := fmt.Sprintf("posters/post-%d.svg", postID)
+		posterRel := fmt.Sprintf("posters/post-%d.png", postID)
 		photoFile := ""
 		if product.PhotoPath != "" {
 			photoFile = filepath.Join(s.Cfg.DataDir, filepath.FromSlash(product.PhotoPath))
 		}
-		price := ""
-		if product.Price > 0 {
-			price = fmt.Sprintf("Rp%s", aiPrice(product.Price))
-		}
+		// Harga sudah ada di VisualText; jangan digambar dua kali.
 		if err := s.Renderer.Render(ctx, render.Request{
 			Layout:       tpl.Layout,
 			BusinessName: business.Name,
-			Hook:         draft.Hook,
-			ProductName:  product.Name,
-			Price:        price,
+			Badge:        draft.ContentType,
+			Headline:     draft.VisualText,
 			Hashtags:     draft.Hashtags,
 			PhotoFile:    photoFile,
 			BgColor:      tpl.BgColor,
@@ -370,12 +374,22 @@ func (s *Service) GenerateSchedule(businessID int64, days int, platform, templat
 	return out, nil
 }
 
+// slotTime membaca jam_posting "HH:MM"; kalau tidak valid pakai 11:30.
+func slotTime(value string) time.Time {
+	parsed, err := time.Parse("15:04", strings.TrimSpace(value))
+	if err != nil {
+		parsed, _ = time.Parse("15:04", "11:30")
+	}
+	return parsed
+}
+
 func (s *Service) updatePoster(postID int64, rel string) error {
 	_, err := s.Store.DB.Exec(`UPDATE content_posts SET poster_path = ?, updated_at = ? WHERE id = ?`, rel, now(), postID)
 	return err
 }
 
 const postColumns = `id, business_id, product_id, template_id, platform, hook, caption, hashtags, local_moment,
+	day_index, post_time, content_type, visual_text,
 	scheduled_at, status, poster_path, remote_post_id, error_message, created_at, updated_at`
 
 type scanner interface{ Scan(dest ...any) error }
@@ -384,7 +398,8 @@ func (s *Service) scanPost(row scanner) (models.Post, error) {
 	var p models.Post
 	var productID, templateID sql.NullInt64
 	err := row.Scan(&p.ID, &p.BusinessID, &productID, &templateID, &p.Platform, &p.Hook, &p.Caption,
-		&p.Hashtags, &p.LocalMoment, &p.ScheduledAt, &p.Status, &p.PosterPath, &p.RemotePostID,
+		&p.Hashtags, &p.LocalMoment, &p.DayIndex, &p.PostTime, &p.ContentType, &p.VisualText,
+		&p.ScheduledAt, &p.Status, &p.PosterPath, &p.RemotePostID,
 		&p.ErrorMessage, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		return models.Post{}, err
@@ -466,11 +481,16 @@ func (s *Service) SchedulePost(postID int64, scheduledAt time.Time, actor, note 
 	if post.Status != models.StatusApproved {
 		return models.Post{}, fmt.Errorf("%w: hanya post approved yang bisa dijadwalkan (status: %s)", ErrInvalid, post.Status)
 	}
+	when := ""
 	if scheduledAt.IsZero() {
-		return models.Post{}, fmt.Errorf("%w: scheduled_at wajib diisi", ErrInvalid)
+		// Tanpa jam baru: pakai slot hasil rencana AI (hari_ke + jam_posting).
+		if strings.TrimSpace(post.ScheduledAt) == "" {
+			return models.Post{}, fmt.Errorf("%w: scheduled_at wajib diisi", ErrInvalid)
+		}
+		when = post.ScheduledAt
+	} else {
+		when = scheduledAt.UTC().Format(time.RFC3339)
 	}
-
-	when := scheduledAt.UTC().Format(time.RFC3339)
 	if _, err := s.Store.DB.Exec(`UPDATE content_posts SET status = ?, scheduled_at = ?, updated_at = ? WHERE id = ?`,
 		models.StatusScheduled, when, now(), postID); err != nil {
 		return models.Post{}, err

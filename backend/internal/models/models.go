@@ -51,6 +51,10 @@ type Post struct {
 	Caption      string `json:"caption"`
 	Hashtags     string `json:"hashtags"`
 	LocalMoment  string `json:"local_moment"`
+	DayIndex     int    `json:"day_index"`
+	PostTime     string `json:"post_time"`
+	ContentType  string `json:"content_type"`
+	VisualText   string `json:"visual_text"`
 	ScheduledAt  string `json:"scheduled_at"`
 	Status       string `json:"status"`
 	PosterPath   string `json:"poster_path"`
