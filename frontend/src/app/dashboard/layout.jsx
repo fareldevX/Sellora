@@ -22,7 +22,7 @@ function Layout({ path, business, onLogout, children }) {
           </div>
           <div className="flex items-center gap-2 text-sm">
             {slug && (
-              <Link href={`/toko/${slug}`} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700">
+              <Link href={`/umkm/${slug}`} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700">
                 Lihat halaman publik
               </Link>
             )}

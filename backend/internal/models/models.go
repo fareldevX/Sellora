@@ -19,6 +19,8 @@ type Business struct {
 	Tone        string `json:"tone"`
 	WhatsApp    string `json:"whatsapp"`
 	Slug        string `json:"slug"`
+	Address     string `json:"address"`
+	OpenHours   string `json:"open_hours"`
 	BrandColor  string `json:"brand_color"`
 	LogoPath    string `json:"logo_path"`
 	LogoURL     string `json:"logo_url"`

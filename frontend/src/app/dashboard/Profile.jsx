@@ -36,6 +36,8 @@ function Profile({ business, onSaved }) {
           name: form.name,
           category: form.category,
           city: form.city,
+          address: form.address,
+          open_hours: form.open_hours,
           description: form.description,
           tone: form.tone,
           whatsapp: form.whatsapp,
@@ -86,8 +88,16 @@ function Profile({ business, onSaved }) {
             <input value={form.category ?? ''} onChange={set('category')} placeholder="Kuliner / Fashion / Jasa" className={input} />
           </label>
           <label className="text-sm">
-            <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Alamat / area</span>
+            <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Kota / area</span>
             <input value={form.city ?? ''} onChange={set('city')} placeholder="Tegal" className={input} />
+          </label>
+          <label className="text-sm">
+            <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Alamat lengkap</span>
+            <input value={form.address ?? ''} onChange={set('address')} placeholder="Jl. Gajah Mada No. 12" className={input} />
+          </label>
+          <label className="text-sm">
+            <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Jam buka</span>
+            <input value={form.open_hours ?? ''} onChange={set('open_hours')} placeholder="Setiap hari 08.00 - 21.00" className={input} />
           </label>
           <label className="text-sm">
             <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">WhatsApp</span>

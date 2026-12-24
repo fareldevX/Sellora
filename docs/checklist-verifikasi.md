@@ -99,3 +99,18 @@ cd backend && go run ./cmd/worker
 ```
 
 Post `scheduled` yang `scheduled_at` sudah lewat akan diproses ke `posted` (dry-run) atau `failed` bila driver tidak dikenal.
+
+## 7. Sisi publik (tanpa login)
+
+Buka `http://localhost:5173` di lebar HP (390px).
+
+1. `/` — hero dengan 2 tombol ("Jelajahi UMKM", "Daftar / Masuk UMKM"), bagian "Promo terbaru hari ini", kartu UMKM dengan badge jumlah promo + foto.
+2. `/umkm` — ketik `jamblang` di kolom cari: Warung Bu Sri tetap muncul (cocok nama menu). Ketik `zzzz`: muncul empty state + tombol "Hapus semua filter". Filter kategori/area diambil dari `GET /api/v1/public/filters`.
+3. `/umkm/warung-bu-sri` — logo/initial, alamat, jam buka, tombol WhatsApp + Instagram, katalog 6 menu, galeri promo. Cek `document.title` dan `meta[name=description]` / `og:image` terisi.
+4. Meta untuk crawler: `curl -s http://localhost:3000/umkm/warung-bu-sri` → HTML berisi `og:title`, `og:description`, `og:image` (poster promo terbaru) dan redirect ke `http://localhost:5173/umkm/warung-bu-sri`. Slug tidak ada → 302 ke `/umkm`.
+
+### Uji sinkronisasi dashboard → publik
+
+1. Login dashboard, ubah harga menu atau matikan toggle "Tersedia": refresh `/umkm/warung-bu-sri` → harga baru tampil, menu habis muncul dengan label "Habis" di urutan bawah.
+2. Matikan "Tampil di Direktori Publik" di `/dashboard/profile`: `/umkm` jadi kosong dan `/umkm/warung-bu-sri` balas 404. Nyalakan lagi → toko muncul kembali.
+3. Approve → Schedule → Publish Now (Mock) satu draf di `/dashboard/calendar`: kartu promo baru langsung muncul di `/` (Promo terbaru) dan di galeri `/umkm/warung-bu-sri`.

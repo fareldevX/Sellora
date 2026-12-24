@@ -80,9 +80,11 @@ func (s *Service) CreateBusiness(in models.Business) (models.Business, error) {
 	// Usaha baru default tampil di direktori publik.
 	show := 1
 	res, err := s.Store.DB.Exec(`INSERT INTO businesses
-		(name, category, city, description, tone, whatsapp, slug, brand_color, logo_path, show_on_directory, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		in.Name, in.Category, in.City, in.Description, in.Tone, in.WhatsApp, slug, in.BrandColor, in.LogoPath, show, ts, ts)
+		(name, category, city, description, address, open_hours, tone, whatsapp, slug, brand_color, logo_path,
+		show_on_directory, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		in.Name, in.Category, in.City, in.Description, in.Address, in.OpenHours, in.Tone, in.WhatsApp, slug,
+		in.BrandColor, in.LogoPath, show, ts, ts)
 	if err != nil {
 		return models.Business{}, err
 	}
@@ -90,14 +92,14 @@ func (s *Service) CreateBusiness(in models.Business) (models.Business, error) {
 	return s.GetBusiness(id)
 }
 
-const businessColumns = `id, name, category, city, description, tone, whatsapp, slug, brand_color,
-	logo_path, show_on_directory, created_at, updated_at`
+const businessColumns = `id, name, category, city, description, tone, whatsapp, slug, address, open_hours,
+	brand_color, logo_path, show_on_directory, created_at, updated_at`
 
 func (s *Service) scanBusiness(row scanner) (models.Business, error) {
 	var b models.Business
 	var show int
 	err := row.Scan(&b.ID, &b.Name, &b.Category, &b.City, &b.Description, &b.Tone, &b.WhatsApp,
-		&b.Slug, &b.BrandColor, &b.LogoPath, &show, &b.CreatedAt, &b.UpdatedAt)
+		&b.Slug, &b.Address, &b.OpenHours, &b.BrandColor, &b.LogoPath, &show, &b.CreatedAt, &b.UpdatedAt)
 	if err != nil {
 		return models.Business{}, err
 	}

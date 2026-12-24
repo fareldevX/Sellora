@@ -199,10 +199,10 @@ func (s *Service) UpdateBusiness(id int64, in models.Business) (models.Business,
 		show = 1
 	}
 	_, err = s.Store.DB.Exec(`UPDATE businesses SET name = ?, category = ?, city = ?, description = ?,
-		tone = ?, whatsapp = ?, slug = ?, brand_color = ?, logo_path = ?, show_on_directory = ?, updated_at = ?
-		WHERE id = ?`,
-		in.Name, in.Category, in.City, in.Description, in.Tone, in.WhatsApp, slug, in.BrandColor,
-		in.LogoPath, show, now(), id)
+		address = ?, open_hours = ?, tone = ?, whatsapp = ?, slug = ?, brand_color = ?, logo_path = ?,
+		show_on_directory = ?, updated_at = ? WHERE id = ?`,
+		in.Name, in.Category, in.City, in.Description, in.Address, in.OpenHours, in.Tone, in.WhatsApp, slug,
+		in.BrandColor, in.LogoPath, show, now(), id)
 	if err != nil {
 		return models.Business{}, err
 	}

@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS businesses (
   tone        TEXT NOT NULL DEFAULT 'ramah',
   whatsapp    TEXT NOT NULL DEFAULT '',
   slug        TEXT NOT NULL DEFAULT '',
+  address     TEXT NOT NULL DEFAULT '',
+  open_hours  TEXT NOT NULL DEFAULT '',
   brand_color TEXT NOT NULL DEFAULT '#4c1d95',
   logo_path   TEXT NOT NULL DEFAULT '',
   show_on_directory INTEGER NOT NULL DEFAULT 1,

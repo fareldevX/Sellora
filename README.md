@@ -51,14 +51,17 @@ Buka `http://localhost:5173`.
 Saat database masih kosong, API otomatis mengisi seed demo: **Warung Bu Sri** (6 menu + foto placeholder + 7 draf konten, 2 di antaranya sudah `posted`).
 
 - Login dashboard: `/dashboard` → slug `warung-bu-sri`, password `demo123`
-- Direktori publik: `/` dan `/toko/warung-bu-sri`
+- Direktori publik: `/`, `/umkm`, dan `/umkm/warung-bu-sri`
 
 ## Halaman
 
 Publik (tanpa login):
 
-- `/` — landing + direktori UMKM aktif + promo tayang
-- `/toko/:slug` — katalog menu tersedia + promo + tombol WhatsApp
+- `/` — landing: hero + 2 tombol (Jelajahi UMKM / Daftar-Masuk UMKM), promo terbaru hari ini, kartu UMKM aktif dengan badge jumlah promo
+- `/umkm` — direktori dengan pencarian (nama usaha & nama menu), filter kategori + area; hanya usaha `show_on_directory`
+- `/umkm/:slug` — profil toko (logo, deskripsi, alamat, jam buka, tombol WhatsApp + medsos), katalog menu lengkap dengan tanda "Habis", galeri promo tayang; meta title/description/Open Graph diisi dinamis
+- `/toko/:slug` — alias lama, tetap diarahkan ke halaman detail yang sama
+- `GET /umkm/:slug` di backend (port 3000) — HTML kecil berisi meta Open Graph + redirect ke SPA, dipakai crawler WhatsApp/FB yang tidak menjalankan JS
 
 Dashboard (butuh login, token disimpan di `localStorage`):
 
@@ -85,8 +88,9 @@ Saat `posted` (atau `show_on_directory` aktif), konten muncul di direktori publi
 Publik:
 
 - `GET /api/v1/templates`
-- `GET /api/v1/public/businesses` — usaha dengan `show_on_directory`
-- `GET /api/v1/public/businesses/:slug` — profil + menu tersedia + promo tayang
+- `GET /api/v1/public/businesses?q=&category=&city=` — usaha dengan `show_on_directory`, tiap kartu bawa `promo_count` dan `cover_url`; `q` juga mencocokkan nama menu
+- `GET /api/v1/public/filters` — daftar `categories` dan `cities` yang tersedia di direktori
+- `GET /api/v1/public/businesses/:slug` — profil + semua menu (flag `available`) + promo tayang + `accounts` medsos
 - `GET /api/v1/public/feed?limit=12` — promo tayang lintas UMKM
 - `POST /api/v1/whatsapp/webhook` — stub ditunda
 
@@ -109,6 +113,7 @@ Admin (header `Authorization: Bearer <token>`):
 - `POST /api/v1/admin/posts/:id/approve|schedule|publish|reject|regenerate|render`
 - `GET|POST /api/v1/admin/social-accounts`, `DELETE /api/v1/admin/social-accounts/:id`
 - `POST /api/v1/admin/uploads` — multipart `file`
+- `GET /umkm/:slug` (di luar `/api/v1`, port API) — HTML Open Graph + redirect ke halaman SPA
 - `POST /api/v1/admin/whatsapp/notify` — stub ditunda
 
 Semua perpindahan status tercatat di `approval_logs`.

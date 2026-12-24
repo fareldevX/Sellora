@@ -61,6 +61,46 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 		return c.JSON(fiber.Map{"status": "ready"})
 	})
 
+	shareBase := strings.Split(cfg.CORSOrigins, ",")[0]
+	if v := strings.TrimSpace(shareBase); v == "" {
+		shareBase = "http://localhost:5173"
+	}
+
+	// /umkm/:slug -> HTML kecil berisi meta Open Graph untuk crawler (WhatsApp/FB/Twitter),
+	// lalu browser diarahkan ke halaman SPA. ponytail: tanpa prerender; render penuh tetap di SPA.
+	app.Get("/umkm/:slug", func(c *fiber.Ctx) error {
+		slug := c.Params("slug")
+		item, err := svc.PublicBusinessBySlug(slug)
+		if err != nil {
+			return c.Redirect(shareBase+"/umkm", fiber.StatusFound)
+		}
+		esc := func(s string) string {
+			r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;")
+			return r.Replace(s)
+		}
+		title := item.Name + " - " + item.Category
+		desc := item.Description
+		if desc == "" {
+			desc = "Katalog menu dan promo terbaru " + item.Name + " di " + item.City
+		}
+		image := cfg.PublicBaseURL + "/media/" + strings.TrimPrefix(item.PosterOrLogoPath(), "/")
+		target := shareBase + "/umkm/" + item.Slug
+		html := `<!doctype html><html lang="id"><head><meta charset="utf-8">
+<title>` + esc(title) + `</title>
+<meta name="description" content="` + esc(desc) + `">
+<meta property="og:type" content="website">
+<meta property="og:title" content="` + esc(title) + `">
+<meta property="og:description" content="` + esc(desc) + `">
+<meta property="og:image" content="` + esc(image) + `">
+<meta property="og:url" content="` + esc(target) + `">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="` + esc(target) + `">
+<meta http-equiv="refresh" content="0;url=` + esc(target) + `">
+</head><body><a href="` + esc(target) + `">Buka ` + esc(item.Name) + `</a></body></html>`
+		c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+		return c.SendString(html)
+	})
+
 	api := app.Group("/api/v1")
 	api.Get("/health", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{"status": "ok", "version": "v1"})
@@ -77,11 +117,22 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 
 	pub := api.Group("/public")
 	pub.Get("/businesses", func(c *fiber.Ctx) error {
-		items, err := svc.PublicBusinesses()
+		items, err := svc.PublicBusinesses(service.PublicFilter{
+			Q:        c.Query("q"),
+			Category: c.Query("category"),
+			City:     c.Query("city"),
+		})
 		if err != nil {
 			return err
 		}
 		return c.JSON(fiber.Map{"data": items})
+	})
+	pub.Get("/filters", func(c *fiber.Ctx) error {
+		categories, cities, err := svc.PublicFilters()
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": fiber.Map{"categories": categories, "cities": cities}})
 	})
 	pub.Get("/businesses/:slug", func(c *fiber.Ctx) error {
 		item, err := svc.PublicBusinessBySlug(c.Params("slug"))

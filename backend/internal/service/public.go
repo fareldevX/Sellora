@@ -12,31 +12,126 @@ import (
 // PublicBusiness adalah data usaha untuk sisi publik (direktori + halaman toko).
 type PublicBusiness struct {
 	models.Business
-	Products []models.Product `json:"products"`
-	Promos   []models.Post    `json:"promos"`
+	Products []models.Product       `json:"products"`
+	Promos   []models.Post          `json:"promos"`
+	Accounts []models.SocialAccount `json:"accounts"`
 }
 
+// PublicCard adalah kartu usaha di direktori publik.
+type PublicCard struct {
+	models.Business
+	PromoCount int    `json:"promo_count"`
+	CoverURL   string `json:"cover_url"`
+}
+
+// PublicFilter dipakai pencarian direktori.
+type PublicFilter struct {
+	Q        string
+	Category string
+	City     string
+}
+
+// promoVisibleSQL = syarat konten tampil di publik (tayang atau ditandai direktori).
+const promoVisibleSQL = `(cp.status = 'posted' OR cp.show_on_directory = 1)`
+
 // PublicBusinesses mengembalikan usaha yang tampil di direktori publik.
-func (s *Service) PublicBusinesses() ([]models.Business, error) {
-	rows, err := s.Store.DB.Query(`SELECT ` + businessColumns + ` FROM businesses
-		WHERE show_on_directory = 1 ORDER BY name`)
+// q mencari di nama usaha, kategori, area, dan nama menu.
+func (s *Service) PublicBusinesses(f PublicFilter) ([]PublicCard, error) {
+	query := `SELECT ` + businessColumns + `,
+		(SELECT COUNT(*) FROM content_posts cp WHERE cp.business_id = businesses.id AND ` + promoVisibleSQL + `) AS promo_count,
+		COALESCE(NULLIF(businesses.logo_path, ''), (SELECT p.photo_path FROM products p WHERE p.business_id = businesses.id
+			AND p.photo_path != '' ORDER BY p.id LIMIT 1), '') AS cover_path
+		FROM businesses WHERE show_on_directory = 1`
+	args := []any{}
+	if q := strings.TrimSpace(f.Q); q != "" {
+		like := "%" + strings.ToLower(q) + "%"
+		query += ` AND (LOWER(businesses.name) LIKE ? OR LOWER(businesses.category) LIKE ? OR LOWER(businesses.city) LIKE ?
+			OR EXISTS (SELECT 1 FROM products p WHERE p.business_id = businesses.id AND LOWER(p.name) LIKE ?))`
+		args = append(args, like, like, like, like)
+	}
+	if v := strings.TrimSpace(f.Category); v != "" {
+		query += ` AND LOWER(businesses.category) = LOWER(?)`
+		args = append(args, v)
+	}
+	if v := strings.TrimSpace(f.City); v != "" {
+		query += ` AND LOWER(businesses.city) = LOWER(?)`
+		args = append(args, v)
+	}
+	query += ` ORDER BY promo_count DESC, businesses.name`
+
+	rows, err := s.Store.DB.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	out := []models.Business{}
+	out := []PublicCard{}
 	for rows.Next() {
-		b, err := s.scanBusiness(rows)
+		var card PublicCard
+		var cover string
+		var promo int
+		err := rows.Scan(&card.ID, &card.Name, &card.Category, &card.City, &card.Description, &card.Tone,
+			&card.WhatsApp, &card.Slug, &card.Address, &card.OpenHours, &card.BrandColor, &card.LogoPath,
+			&card.ShowOnDirectory, &card.CreatedAt, &card.UpdatedAt, &promo, &cover)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, b)
+		card.PromoCount = promo
+		card.CoverURL = s.mediaURL(cover)
+		out = append(out, card)
 	}
 	return out, rows.Err()
 }
 
-// PublicBusinessBySlug mengembalikan profil publik + menu tersedia + promo tayang.
+// PosterOrLogoPath memilih gambar untuk meta Open Graph: poster promo terbaru, lalu logo, lalu foto menu.
+func (p PublicBusiness) PosterOrLogoPath() string {
+	for _, promo := range p.Promos {
+		if promo.PosterPath != "" {
+			return promo.PosterPath
+		}
+	}
+	if p.LogoPath != "" {
+		return p.LogoPath
+	}
+	for _, product := range p.Products {
+		if product.PhotoPath != "" {
+			return product.PhotoPath
+		}
+	}
+	return ""
+}
+
+// PublicFilters mengembalikan daftar kategori dan area yang tersedia di direktori.
+func (s *Service) PublicFilters() (categories []string, cities []string, err error) {
+	read := func(col string) ([]string, error) {
+		rows, err := s.Store.DB.Query(`SELECT DISTINCT ` + col + ` FROM businesses
+			WHERE show_on_directory = 1 AND ` + col + ` != '' ORDER BY ` + col)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := []string{}
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				return nil, err
+			}
+			out = append(out, v)
+		}
+		return out, rows.Err()
+	}
+	categories, err = read("category")
+	if err != nil {
+		return nil, nil, err
+	}
+	cities, err = read("city")
+	if err != nil {
+		return nil, nil, err
+	}
+	return categories, cities, nil
+}
+
+// PublicBusinessBySlug mengembalikan profil publik + semua menu (flag tersedia) + promo tayang + akun medsos.
 func (s *Service) PublicBusinessBySlug(slug string) (PublicBusiness, error) {
 	business, err := s.scanBusiness(s.Store.DB.QueryRow(
 		`SELECT `+businessColumns+` FROM businesses WHERE slug = ? AND show_on_directory = 1`, slugify(slug)))
@@ -51,16 +146,22 @@ func (s *Service) PublicBusinessBySlug(slug string) (PublicBusiness, error) {
 	if err != nil {
 		return PublicBusiness{}, err
 	}
-	available := []models.Product{}
+	// Menu habis tetap ditampilkan dengan penanda "habis", yang tersedia naik duluan.
+	ordered := make([]models.Product, 0, len(products))
 	for _, p := range products {
 		if p.Available {
-			available = append(available, p)
+			ordered = append(ordered, p)
+		}
+	}
+	for _, p := range products {
+		if !p.Available {
+			ordered = append(ordered, p)
 		}
 	}
 
-	rows, err := s.Store.DB.Query(`SELECT `+postColumns+` FROM content_posts
-		WHERE business_id = ? AND (status = ? OR show_on_directory = 1)
-		ORDER BY COALESCE(NULLIF(scheduled_at, ''), created_at) DESC LIMIT 12`, business.ID, models.StatusPosted)
+	rows, err := s.Store.DB.Query(`SELECT `+postColumns+` FROM content_posts cp
+		WHERE cp.business_id = ? AND `+promoVisibleSQL+`
+		ORDER BY COALESCE(NULLIF(scheduled_at, ''), created_at) DESC LIMIT 12`, business.ID)
 	if err != nil {
 		return PublicBusiness{}, err
 	}
@@ -78,7 +179,11 @@ func (s *Service) PublicBusinessBySlug(slug string) (PublicBusiness, error) {
 		return PublicBusiness{}, err
 	}
 
-	return PublicBusiness{Business: business, Products: available, Promos: promos}, nil
+	accounts, err := s.ListSocialAccounts(business.ID)
+	if err != nil {
+		return PublicBusiness{}, err
+	}
+	return PublicBusiness{Business: business, Products: ordered, Promos: promos, Accounts: accounts}, nil
 }
 
 // PublicFeed mengembalikan promo yang sudah tayang atau ditandai tampil di direktori.
@@ -86,9 +191,9 @@ func (s *Service) PublicFeed(limit int) ([]models.Post, error) {
 	if limit <= 0 || limit > 50 {
 		limit = 12
 	}
-	rows, err := s.Store.DB.Query(`SELECT `+postColumns+` FROM content_posts
-		WHERE status = ? OR show_on_directory = 1
-		ORDER BY COALESCE(NULLIF(scheduled_at, ''), created_at) DESC LIMIT ?`, models.StatusPosted, limit)
+	rows, err := s.Store.DB.Query(`SELECT `+postColumns+` FROM content_posts cp
+		WHERE cp.status = ? OR cp.show_on_directory = 1
+		ORDER BY COALESCE(NULLIF(cp.scheduled_at, ''), cp.created_at) DESC LIMIT ?`, models.StatusPosted, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -115,5 +220,3 @@ func (s *Service) PublicFeed(limit int) ([]models.Post, error) {
 	}
 	return out, nil
 }
-
-var _ = strings.TrimSpace

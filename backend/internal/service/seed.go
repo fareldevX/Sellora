@@ -46,6 +46,8 @@ func (s *Service) EnsureDemoSeed(ctx context.Context) error {
 		Category:        "Kuliner",
 		City:            "Tegal",
 		Description:     "Warung nasi tradisional khas Tegal, buka setiap hari.",
+		Address:         "Jl. Gajah Mada No. 12, Kejambon, Tegal Timur",
+		OpenHours:       "Setiap hari 08.00 - 21.00",
 		Tone:            "santai",
 		WhatsApp:        "081234567890",
 		Slug:            "warung-bu-sri",
@@ -62,7 +64,14 @@ func (s *Service) EnsureDemoSeed(ctx context.Context) error {
 	business.Slug = "warung-bu-sri"
 	business.BrandColor = "#4c1d95"
 	business.ShowOnDirectory = true
+	business.Address = "Jl. Gajah Mada No. 12, Kejambon, Tegal Timur"
+	business.OpenHours = "Setiap hari 08.00 - 21.00"
 	if _, err := s.UpdateBusiness(business.ID, business); err != nil {
+		return err
+	}
+	if _, err := s.AddSocialAccount(business.ID, models.SocialAccount{
+		Platform: "instagram", AccountName: "@warungbusri", ExternalID: "178414000",
+	}, "tok-mock"); err != nil {
 		return err
 	}
 
