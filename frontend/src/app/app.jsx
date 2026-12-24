@@ -40,6 +40,8 @@ function App() {
     setPosts(items)
   }, [])
 
+  const extraPosts = posts.filter((post) => !post.day_index)
+
   useEffect(() => {
     let alive = true
     api('/api/v1/businesses')
@@ -226,9 +228,11 @@ function App() {
         </section>
       )}
 
+      {/* Konten lama tanpa day_index tidak masuk kalender; tampilkan di antrean terpisah. */}
+      {extraPosts.length > 0 && (
       <section className="space-y-3">
-        <h2 className="font-semibold text-slate-900">4. Antrean konten ({posts.length})</h2>
-        {posts.map((post) => (
+        <h2 className="font-semibold text-slate-900">4. Antrean konten ({extraPosts.length})</h2>
+        {extraPosts.map((post) => (
           <article key={post.id} className="rounded-xl border border-slate-200 p-4">
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[post.status] ?? ''}`}>
@@ -270,6 +274,7 @@ function App() {
           </article>
         ))}
       </section>
+      )}
     </main>
   )
 }
