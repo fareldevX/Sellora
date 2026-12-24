@@ -70,9 +70,19 @@ func (s *Service) CreateBusiness(in models.Business) (models.Business, error) {
 		in.Tone = "ramah"
 	}
 	ts := now()
-	res, err := s.Store.DB.Exec(`INSERT INTO businesses (name, category, city, description, tone, whatsapp, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		in.Name, in.Category, in.City, in.Description, in.Tone, in.WhatsApp, ts, ts)
+	slug := slugify(in.Slug)
+	if slug == "" {
+		slug = slugify(in.Name)
+	}
+	if in.BrandColor == "" {
+		in.BrandColor = "#4c1d95"
+	}
+	// Usaha baru default tampil di direktori publik.
+	show := 1
+	res, err := s.Store.DB.Exec(`INSERT INTO businesses
+		(name, category, city, description, tone, whatsapp, slug, brand_color, logo_path, show_on_directory, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		in.Name, in.Category, in.City, in.Description, in.Tone, in.WhatsApp, slug, in.BrandColor, in.LogoPath, show, ts, ts)
 	if err != nil {
 		return models.Business{}, err
 	}
@@ -80,11 +90,24 @@ func (s *Service) CreateBusiness(in models.Business) (models.Business, error) {
 	return s.GetBusiness(id)
 }
 
-func (s *Service) GetBusiness(id int64) (models.Business, error) {
+const businessColumns = `id, name, category, city, description, tone, whatsapp, slug, brand_color,
+	logo_path, show_on_directory, created_at, updated_at`
+
+func (s *Service) scanBusiness(row scanner) (models.Business, error) {
 	var b models.Business
-	err := s.Store.DB.QueryRow(`SELECT id, name, category, city, description, tone, whatsapp, created_at, updated_at
-		FROM businesses WHERE id = ?`, id).
-		Scan(&b.ID, &b.Name, &b.Category, &b.City, &b.Description, &b.Tone, &b.WhatsApp, &b.CreatedAt, &b.UpdatedAt)
+	var show int
+	err := row.Scan(&b.ID, &b.Name, &b.Category, &b.City, &b.Description, &b.Tone, &b.WhatsApp,
+		&b.Slug, &b.BrandColor, &b.LogoPath, &show, &b.CreatedAt, &b.UpdatedAt)
+	if err != nil {
+		return models.Business{}, err
+	}
+	b.ShowOnDirectory = show != 0
+	b.LogoURL = s.mediaURL(b.LogoPath)
+	return b, nil
+}
+
+func (s *Service) GetBusiness(id int64) (models.Business, error) {
+	b, err := s.scanBusiness(s.Store.DB.QueryRow(`SELECT `+businessColumns+` FROM businesses WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return models.Business{}, ErrNotFound
 	}
@@ -92,8 +115,7 @@ func (s *Service) GetBusiness(id int64) (models.Business, error) {
 }
 
 func (s *Service) ListBusinesses() ([]models.Business, error) {
-	rows, err := s.Store.DB.Query(`SELECT id, name, category, city, description, tone, whatsapp, created_at, updated_at
-		FROM businesses ORDER BY id DESC`)
+	rows, err := s.Store.DB.Query(`SELECT ` + businessColumns + ` FROM businesses ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -101,8 +123,8 @@ func (s *Service) ListBusinesses() ([]models.Business, error) {
 
 	out := []models.Business{}
 	for rows.Next() {
-		var b models.Business
-		if err := rows.Scan(&b.ID, &b.Name, &b.Category, &b.City, &b.Description, &b.Tone, &b.WhatsApp, &b.CreatedAt, &b.UpdatedAt); err != nil {
+		b, err := s.scanBusiness(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -137,11 +159,21 @@ func (s *Service) CreateProduct(businessID int64, in models.Product) (models.Pro
 	return p, nil
 }
 
-func (s *Service) GetProduct(id int64) (models.Product, error) {
+const productColumns = `id, business_id, name, price, description, photo_path, available, created_at`
+
+func (s *Service) scanProduct(row scanner) (models.Product, error) {
 	var p models.Product
-	err := s.Store.DB.QueryRow(`SELECT id, business_id, name, price, description, photo_path, created_at
-		FROM products WHERE id = ?`, id).
-		Scan(&p.ID, &p.BusinessID, &p.Name, &p.Price, &p.Description, &p.PhotoPath, &p.CreatedAt)
+	var available int
+	if err := row.Scan(&p.ID, &p.BusinessID, &p.Name, &p.Price, &p.Description, &p.PhotoPath, &available, &p.CreatedAt); err != nil {
+		return models.Product{}, err
+	}
+	p.Available = available != 0
+	p.PhotoURL = s.mediaURL(p.PhotoPath)
+	return p, nil
+}
+
+func (s *Service) GetProduct(id int64) (models.Product, error) {
+	p, err := s.scanProduct(s.Store.DB.QueryRow(`SELECT `+productColumns+` FROM products WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return models.Product{}, ErrNotFound
 	}
@@ -149,8 +181,7 @@ func (s *Service) GetProduct(id int64) (models.Product, error) {
 }
 
 func (s *Service) ListProducts(businessID int64) ([]models.Product, error) {
-	rows, err := s.Store.DB.Query(`SELECT id, business_id, name, price, description, photo_path, created_at
-		FROM products WHERE business_id = ? ORDER BY id`, businessID)
+	rows, err := s.Store.DB.Query(`SELECT `+productColumns+` FROM products WHERE business_id = ? ORDER BY id`, businessID)
 	if err != nil {
 		return nil, err
 	}
@@ -158,11 +189,10 @@ func (s *Service) ListProducts(businessID int64) ([]models.Product, error) {
 
 	out := []models.Product{}
 	for rows.Next() {
-		var p models.Product
-		if err := rows.Scan(&p.ID, &p.BusinessID, &p.Name, &p.Price, &p.Description, &p.PhotoPath, &p.CreatedAt); err != nil {
+		p, err := s.scanProduct(rows)
+		if err != nil {
 			return nil, err
 		}
-		p.PhotoURL = s.mediaURL(p.PhotoPath)
 		out = append(out, p)
 	}
 	return out, rows.Err()
@@ -228,9 +258,10 @@ func (s *Service) AddSocialAccount(businessID int64, in models.SocialAccount, ac
 
 func (s *Service) socialAccount(businessID int64, platform string) (models.SocialAccount, error) {
 	var a models.SocialAccount
-	err := s.Store.DB.QueryRow(`SELECT id, business_id, platform, account_name, external_id, status, created_at
+	err := s.Store.DB.QueryRow(`SELECT id, business_id, platform, account_name, external_id, status, created_at,
+			CASE WHEN access_token != '' THEN 'tersimpan' ELSE 'mock' END
 		FROM social_accounts WHERE business_id = ? AND platform = ?`, businessID, platform).
-		Scan(&a.ID, &a.BusinessID, &a.Platform, &a.AccountName, &a.ExternalID, &a.Status, &a.CreatedAt)
+		Scan(&a.ID, &a.BusinessID, &a.Platform, &a.AccountName, &a.ExternalID, &a.Status, &a.CreatedAt, &a.TokenStatus)
 	if errors.Is(err, sql.ErrNoRows) {
 		return models.SocialAccount{}, ErrNotFound
 	}
@@ -338,25 +369,14 @@ func (s *Service) GenerateSchedule(businessID int64, days int, platform, templat
 		}
 		postID, _ := res.LastInsertId()
 
-		posterRel := fmt.Sprintf("posters/post-%d.png", postID)
-		photoFile := ""
-		if product.PhotoPath != "" {
-			photoFile = filepath.Join(s.Cfg.DataDir, filepath.FromSlash(product.PhotoPath))
-		}
-		// Harga sudah ada di VisualText; jangan digambar dua kali.
-		if err := s.Renderer.Render(ctx, render.Request{
-			Layout:       tpl.Layout,
-			BusinessName: business.Name,
-			Badge:        draft.ContentType,
-			Headline:     draft.VisualText,
-			Hashtags:     draft.Hashtags,
-			PhotoFile:    photoFile,
-			BgColor:      tpl.BgColor,
-			TextColor:    tpl.TextColor,
-		}, filepath.Join(s.Cfg.DataDir, filepath.FromSlash(posterRel))); err != nil {
+		post, err := s.GetPost(postID)
+		if err != nil {
 			return nil, err
 		}
-
+		posterRel, err := s.renderPoster(ctx, post, tpl)
+		if err != nil {
+			return nil, err
+		}
 		if err := s.updatePoster(postID, posterRel); err != nil {
 			return nil, err
 		}
@@ -364,14 +384,45 @@ func (s *Service) GenerateSchedule(businessID int64, days int, platform, templat
 			return nil, err
 		}
 
-		post, err := s.GetPost(postID)
+		fresh, err := s.GetPost(postID)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, post)
+		out = append(out, fresh)
 	}
 
 	return out, nil
+}
+
+// renderPoster menggambar poster dari data post + template, memakai foto asli produk.
+// Mengembalikan path relatif poster.
+func (s *Service) renderPoster(ctx context.Context, post models.Post, tpl models.Template) (string, error) {
+	business, err := s.GetBusiness(post.BusinessID)
+	if err != nil {
+		return "", err
+	}
+	photoFile := ""
+	if post.ProductID != nil {
+		if product, err := s.GetProduct(*post.ProductID); err == nil && product.PhotoPath != "" {
+			photoFile = filepath.Join(s.Cfg.DataDir, filepath.FromSlash(product.PhotoPath))
+		}
+	}
+	rel := fmt.Sprintf("posters/post-%d.png", post.ID)
+	// Harga sudah ada di VisualText; jangan digambar dua kali.
+	err = s.Renderer.Render(ctx, render.Request{
+		Layout:       tpl.Layout,
+		BusinessName: business.Name,
+		Badge:        post.ContentType,
+		Headline:     post.VisualText,
+		Hashtags:     post.Hashtags,
+		PhotoFile:    photoFile,
+		BgColor:      tpl.BgColor,
+		TextColor:    tpl.TextColor,
+	}, filepath.Join(s.Cfg.DataDir, filepath.FromSlash(rel)))
+	if err != nil {
+		return "", err
+	}
+	return rel, nil
 }
 
 // slotTime membaca jam_posting "HH:MM"; kalau tidak valid pakai 11:30.
@@ -390,17 +441,18 @@ func (s *Service) updatePoster(postID int64, rel string) error {
 
 const postColumns = `id, business_id, product_id, template_id, platform, hook, caption, hashtags, local_moment,
 	day_index, post_time, content_type, visual_text,
-	scheduled_at, status, poster_path, remote_post_id, error_message, created_at, updated_at`
+	scheduled_at, status, poster_path, remote_post_id, error_message, show_on_directory, created_at, updated_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func (s *Service) scanPost(row scanner) (models.Post, error) {
 	var p models.Post
 	var productID, templateID sql.NullInt64
+	var show int
 	err := row.Scan(&p.ID, &p.BusinessID, &productID, &templateID, &p.Platform, &p.Hook, &p.Caption,
 		&p.Hashtags, &p.LocalMoment, &p.DayIndex, &p.PostTime, &p.ContentType, &p.VisualText,
 		&p.ScheduledAt, &p.Status, &p.PosterPath, &p.RemotePostID,
-		&p.ErrorMessage, &p.CreatedAt, &p.UpdatedAt)
+		&p.ErrorMessage, &show, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		return models.Post{}, err
 	}
@@ -412,6 +464,7 @@ func (s *Service) scanPost(row scanner) (models.Post, error) {
 		v := templateID.Int64
 		p.TemplateID = &v
 	}
+	p.ShowOnDirectory = show != 0
 	p.PosterURL = s.mediaURL(p.PosterPath)
 	return p, nil
 }
@@ -463,6 +516,9 @@ func (s *Service) Approve(postID int64, actor, note string) (models.Post, error)
 	if post.Status != models.StatusDraft {
 		return models.Post{}, fmt.Errorf("%w: hanya draf yang bisa di-approve (status: %s)", ErrInvalid, post.Status)
 	}
+	if err := s.validateReady(post); err != nil {
+		return models.Post{}, err
+	}
 	if err := s.setStatus(postID, models.StatusApproved, "", ""); err != nil {
 		return models.Post{}, err
 	}
@@ -480,6 +536,9 @@ func (s *Service) SchedulePost(postID int64, scheduledAt time.Time, actor, note 
 	}
 	if post.Status != models.StatusApproved {
 		return models.Post{}, fmt.Errorf("%w: hanya post approved yang bisa dijadwalkan (status: %s)", ErrInvalid, post.Status)
+	}
+	if err := s.validateReady(post); err != nil {
+		return models.Post{}, err
 	}
 	when := ""
 	if scheduledAt.IsZero() {

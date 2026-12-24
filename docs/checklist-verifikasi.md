@@ -1,4 +1,4 @@
-# Checklist verifikasi pertama kali jalan
+# Checklist verifikasi
 
 > Urutan ini sudah dijalankan dan lolos di mesin Windows (Go 1.24.6, Node 25). Tanpa Docker, tanpa Redis, tanpa API key.
 
@@ -11,93 +11,91 @@ go mod tidy
 go run ./api
 ```
 
-Harapan: log `Sellora API jalan di 0.0.0.0:3000 (db=../data/sellora.db, ...)`.
-
-Cek cepat:
+Kalau `data/` masih kosong, API mengisi seed demo otomatis: Warung Bu Sri, 6 menu berfoto, 7 draf konten, 2 sudah `posted`.
 
 ```bash
 curl -s http://localhost:3000/health
 curl -s http://localhost:3000/ready
-curl -s http://localhost:3000/api/v1/templates
+curl -s http://localhost:3000/api/v1/public/businesses
+curl -s http://localhost:3000/api/v1/public/businesses/warung-bu-sri
 ```
 
-Harapan: `{"status":"ok"}`, `{"status":"ready"}`, dan 3 template (`promo-bold`, `menu-card`, `story-flash`).
+Harapan: `{"status":"ok"}`, `{"status":"ready"}`, direktori berisi 1 UMKM, halaman toko berisi 6 menu + 2 promo.
 
-## 2. Alur end-to-end (terminal kedua)
+## 2. Login admin
 
 ```bash
-# 1) usaha
-curl -s -X POST http://localhost:3000/api/v1/businesses \
+TOKEN=$(curl -s -X POST http://localhost:3000/api/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Warung Bu Sri","category":"kuliner","city":"Tegal","tone":"ramah"}'
-
-# 2) upload foto produk -> ambil field "path"
-curl -s -X POST http://localhost:3000/api/v1/uploads -F "file=@foto.jpg"
-
-# 3) produk (photo_path dari langkah 2)
-curl -s -X POST http://localhost:3000/api/v1/businesses/1/products \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Nasi Jamblang","price":15000,"photo_path":"uploads/<nama-file>.jpg"}'
-
-# 4) jadwal 3 hari -> draf + poster SVG
-curl -s -X POST http://localhost:3000/api/v1/businesses/1/schedule \
-  -H 'Content-Type: application/json' \
-  -d '{"days":3,"platform":"instagram","template_code":"promo-bold"}'
-
-# 5) approve draf
-curl -s -X POST http://localhost:3000/api/v1/posts/1/approve \
-  -H 'Content-Type: application/json' -d '{"actor":"dashboard"}'
-
-# 6) jadwalkan (waktu lampau supaya langsung diproses worker)
-curl -s -X POST http://localhost:3000/api/v1/posts/1/schedule \
-  -H 'Content-Type: application/json' \
-  -d '{"scheduled_at":"2026-01-01T00:00:00Z","actor":"dashboard"}'
+  -d '{"slug":"warung-bu-sri","password":"demo123"}' \
+  | python -c "import json,sys;print(json.load(sys.stdin)['data']['token'])")
+AUTH="Authorization: Bearer $TOKEN"
+curl -s -H "$AUTH" http://localhost:3000/api/v1/admin/overview
 ```
 
-Harapan tiap langkah: HTTP 201/200 dengan `data` berisi objek. Approve kedua kali pada post yang sama harus HTTP 400 (`hanya draf yang bisa di-approve`).
+Harapan: overview berisi `total_menus: 6`, `draft_count: 5`, `posted_count: 2`, `social_driver: "dry-run"`.
 
-## 3. Worker auto-post (terminal ketiga)
+## 3. State machine lewat API
 
 ```bash
-cd backend
-go run ./cmd/worker
+# validasi: caption kosong harus ditolak saat approve (HTTP 400)
+curl -s -H "$AUTH" -H 'Content-Type: application/json' -X PUT \
+  http://localhost:3000/api/v1/admin/posts/4 -d '{"caption":"  "}'
+curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST \
+  http://localhost:3000/api/v1/admin/posts/4/approve -d '{}'
+
+# approve -> schedule -> publish now (mock)
+curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST \
+  http://localhost:3000/api/v1/admin/posts/3/approve -d '{}'
+curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST \
+  http://localhost:3000/api/v1/admin/posts/3/schedule -d '{}'
+curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST \
+  http://localhost:3000/api/v1/admin/posts/3/publish -d '{}'
 ```
 
-Harapan: log `dry-run publish post=1 platform=instagram image=../data/posters/post-1.svg` lalu `post 1 -> posted remote=dryrun-1`.
+Harapan: post 4 balas `caption wajib diisi`; post 3 berakhir `posted` dengan `remote_post_id: "dryrun-3"` dan langsung muncul di `/api/v1/public/feed`.
 
-Verifikasi:
+## 4. Menu, poster, akun
 
 ```bash
-curl -s http://localhost:3000/api/v1/posts/1            # status posted, remote_post_id dryrun-1
-curl -s http://localhost:3000/api/v1/posts/1/logs       # ai -> draft, dashboard draft->approved, dashboard approved->scheduled, system scheduled->posted
-ls data/posters                                         # post-1.svg ... (foto produk tertanam sebagai data URI)
+# generate ide dari menu
+curl -s -H "$AUTH" -X POST http://localhost:3000/api/v1/admin/products/1/ideas
+
+# render ulang poster dengan template lain
+curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST \
+  http://localhost:3000/api/v1/admin/posts/4/render \
+  -d '{"template_code":"menu-card","badge":"PROMO SPESIAL","headline":"Nasi Jamblang Rp15.000"}'
+
+# regenerate 1 slot
+curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST \
+  http://localhost:3000/api/v1/admin/posts/4/regenerate -d '{}'
+
+# arsipkan
+curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST \
+  http://localhost:3000/api/v1/admin/posts/5/reject -d '{"note":"tidak jadi"}'
+
+# akun medsos (mock)
+curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST \
+  http://localhost:3000/api/v1/admin/social-accounts \
+  -d '{"platform":"instagram","account_name":"@warungbusri","external_id":"178414000","access_token":"tok-mock"}'
 ```
 
-Uji jalur gagal (adapter belum ada):
+Harapan: `regenerate` mengganti hook/caption dan menulis ulang poster; `reject` → `archived`; akun tersimpan dengan `status: active`, `token_status: tersimpan`.
+
+## 5. UI
+
+1. `http://localhost:5173` — direktori publik tampil, tanpa overflow horizontal di lebar 390px.
+2. `http://localhost:5173/dashboard` — login `warung-bu-sri` / `demo123`.
+3. Ringkasan menampilkan 4 kartu angka + daftar akun medsos.
+4. Menu: tambah/edit/hapus, toggle tersedia-habis, unggah foto, tombol "Generate Ide dari Menu Ini".
+5. Kalender: filter status, Edit, Regenerate Caption, Approve, Schedule, Publish Now (Mock), Reject/Archive; klik poster membuka detail 80vh.
+6. Poster: pilih konten → ganti template/badge/teks → Render ulang poster.
+7. Profil: ubah tone/brand color/logo/toggle direktori, lalu cek `/toko/warung-bu-sri`.
+
+## 6. Worker
 
 ```bash
-SOCIAL_DRIVER=meta go run ./cmd/worker
+cd backend && go run ./cmd/worker
 ```
 
-Harapan: post yang jatuh tempo jadi `failed` dengan pesan `social driver "meta" belum diimplementasikan, pakai dry-run`.
-
-## 4. Frontend
-
-```bash
-cd frontend
-cp .env.example .env
-npm install
-npm run dev
-```
-
-Buka `http://localhost:5173`. Harapan: form usaha -> tambah produk -> tombol "Buat jadwal 7 hari" memunculkan kartu draf berisi hook, caption, hashtag, dan gambar poster; tombol Approve lalu "Jadwalkan sekarang" mengubah status jadi `scheduled`; setelah worker jalan, status jadi `posted`.
-
-`npm run lint` dan `npm run build` harus bersih.
-
-## 5. Cek data langsung (opsional)
-
-```bash
-sqlite3 data/sellora.db "select id, status, scheduled_at, remote_post_id from content_posts;"
-```
-
-Kalau `sqlite3` tidak ada, cukup pakai endpoint `GET /api/v1/posts`.
+Post `scheduled` yang `scheduled_at` sudah lewat akan diproses ke `posted` (dry-run) atau `failed` bila driver tidak dikenal.

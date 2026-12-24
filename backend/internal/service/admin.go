@@ -1,0 +1,536 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"sellora/api/internal/ai"
+	"sellora/api/internal/models"
+	"sellora/api/internal/social"
+)
+
+// Overview adalah ringkasan untuk halaman /dashboard.
+type Overview struct {
+	TotalMenus     int                   `json:"total_menus"`
+	AvailableMenus int                   `json:"available_menus"`
+	DraftCount     int                   `json:"draft_count"`
+	TodaySchedule  int                   `json:"today_schedule"`
+	PostedCount    int                   `json:"posted_count"`
+	Accounts       []models.SocialAccount `json:"accounts"`
+	Driver         string                `json:"social_driver"`
+}
+
+func (s *Service) Overview(businessID int64) (Overview, error) {
+	if _, err := s.GetBusiness(businessID); err != nil {
+		return Overview{}, err
+	}
+	out := Overview{Accounts: []models.SocialAccount{}, Driver: s.Cfg.SocialDriver}
+	_ = s.Store.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(available), 0) FROM products WHERE business_id = ?`,
+		businessID).Scan(&out.TotalMenus, &out.AvailableMenus)
+	_ = s.Store.DB.QueryRow(`SELECT COUNT(*) FROM content_posts WHERE business_id = ? AND status = ?`,
+		businessID, models.StatusDraft).Scan(&out.DraftCount)
+	_ = s.Store.DB.QueryRow(`SELECT COUNT(*) FROM content_posts WHERE business_id = ? AND status = ?`,
+		businessID, models.StatusPosted).Scan(&out.PostedCount)
+
+	// Jadwal hari ini: scheduled_at jatuh di tanggal hari ini (WIB).
+	jakarta := jakartaZone()
+	nowLocal := time.Now().In(jakarta)
+	start := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, jakarta).UTC()
+	end := start.AddDate(0, 0, 1)
+	_ = s.Store.DB.QueryRow(`SELECT COUNT(*) FROM content_posts WHERE business_id = ?
+		AND scheduled_at >= ? AND scheduled_at < ?`, businessID, start.Format(time.RFC3339), end.Format(time.RFC3339)).
+		Scan(&out.TodaySchedule)
+
+	accounts, err := s.ListSocialAccounts(businessID)
+	if err != nil {
+		return Overview{}, err
+	}
+	out.Accounts = accounts
+	return out, nil
+}
+
+// ListSocialAccounts mengembalikan akun medsos milik satu usaha.
+func (s *Service) ListSocialAccounts(businessID int64) ([]models.SocialAccount, error) {
+	rows, err := s.Store.DB.Query(`SELECT id, business_id, platform, account_name, external_id, status, created_at,
+		CASE WHEN access_token != '' THEN 'tersimpan' ELSE 'mock' END
+		FROM social_accounts WHERE business_id = ? ORDER BY platform`, businessID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []models.SocialAccount{}
+	for rows.Next() {
+		var a models.SocialAccount
+		if err := rows.Scan(&a.ID, &a.BusinessID, &a.Platform, &a.AccountName, &a.ExternalID, &a.Status, &a.CreatedAt, &a.TokenStatus); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// DeleteSocialAccount mencabut akun medsos dari usaha.
+func (s *Service) DeleteSocialAccount(id int64) error {
+	res, err := s.Store.DB.Exec(`DELETE FROM social_accounts WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// GenerateFromProduct membuat 1 draf konten (AI + poster) dari satu menu.
+func (s *Service) GenerateFromProduct(ctx context.Context, businessID, productID int64, actor string) (models.Post, error) {
+	business, err := s.GetBusiness(businessID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	product, err := s.GetProduct(productID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if product.BusinessID != businessID {
+		return models.Post{}, ErrNotFound
+	}
+	tpl, err := s.templateByCode("")
+	if err != nil {
+		return models.Post{}, err
+	}
+
+	var maxDay int
+	_ = s.Store.DB.QueryRow(`SELECT COALESCE(MAX(day_index), 0) FROM content_posts WHERE business_id = ?`,
+		businessID).Scan(&maxDay)
+	dayIndex := maxDay%7 + 1
+
+	jakarta := jakartaZone()
+	nowLocal := time.Now().In(jakarta)
+	slotDay := nowLocal.AddDate(0, 0, dayIndex)
+
+	draft, err := s.AI.Generate(ctx, ai.Request{
+		BusinessName: business.Name,
+		Category:     business.Category,
+		City:         business.City,
+		Tone:         business.Tone,
+		ProductName:  product.Name,
+		Price:        product.Price,
+		Day:          slotDay,
+		DayIndex:     dayIndex,
+	})
+	if err != nil {
+		return models.Post{}, err
+	}
+	slot, err := time.Parse("15:04", draft.PostTime)
+	if err != nil {
+		slot, _ = time.Parse("15:04", "11:30")
+	}
+	scheduledAt := time.Date(slotDay.Year(), slotDay.Month(), slotDay.Day(), slot.Hour(), slot.Minute(), 0, 0, jakarta).
+		UTC().Format(time.RFC3339)
+	ts := now()
+	res, err := s.Store.DB.Exec(`INSERT INTO content_posts
+		(business_id, product_id, template_id, platform, hook, caption, hashtags, local_moment, day_index,
+		 post_time, content_type, visual_text, scheduled_at, status, created_at, updated_at)
+		VALUES (?, ?, ?, 'instagram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		businessID, productID, tpl.ID, draft.Hook, draft.Caption, draft.Hashtags, draft.LocalMoment, dayIndex,
+		draft.PostTime, draft.ContentType, draft.VisualText, scheduledAt, models.StatusDraft, ts, ts)
+	if err != nil {
+		return models.Post{}, err
+	}
+	postID, err := res.LastInsertId()
+	if err != nil {
+		return models.Post{}, err
+	}
+	post, err := s.GetPost(postID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	rel, err := s.renderPoster(ctx, post, tpl)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if err := s.updatePoster(postID, rel); err != nil {
+		return models.Post{}, err
+	}
+	if err := s.addLog(postID, actorOr(actor), "", models.StatusDraft, "ide dari menu: "+product.Name); err != nil {
+		return models.Post{}, err
+	}
+	return s.GetPost(postID)
+}
+
+func jakartaZone() *time.Location {
+	loc, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		return time.FixedZone("WIB", 7*3600)
+	}
+	return loc
+}
+
+// ---------- profil usaha ----------
+
+func (s *Service) UpdateBusiness(id int64, in models.Business) (models.Business, error) {
+	current, err := s.GetBusiness(id)
+	if err != nil {
+		return models.Business{}, err
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		in.Name = current.Name
+	}
+	if in.Tone == "" {
+		in.Tone = current.Tone
+	}
+	if in.BrandColor == "" {
+		in.BrandColor = current.BrandColor
+	}
+	slug := slugify(in.Slug)
+	if slug == "" {
+		slug = current.Slug
+	}
+	if slug == "" {
+		slug = slugify(in.Name)
+	}
+	show := 0
+	if in.ShowOnDirectory {
+		show = 1
+	}
+	_, err = s.Store.DB.Exec(`UPDATE businesses SET name = ?, category = ?, city = ?, description = ?,
+		tone = ?, whatsapp = ?, slug = ?, brand_color = ?, logo_path = ?, show_on_directory = ?, updated_at = ?
+		WHERE id = ?`,
+		in.Name, in.Category, in.City, in.Description, in.Tone, in.WhatsApp, slug, in.BrandColor,
+		in.LogoPath, show, now(), id)
+	if err != nil {
+		return models.Business{}, err
+	}
+	return s.GetBusiness(id)
+}
+
+// ---------- produk ----------
+
+func (s *Service) UpdateProduct(id int64, in models.Product) (models.Product, error) {
+	current, err := s.GetProduct(id)
+	if err != nil {
+		return models.Product{}, err
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		in.Name = current.Name
+	}
+	if in.Price < 0 {
+		return models.Product{}, fmt.Errorf("%w: price tidak boleh negatif", ErrInvalid)
+	}
+	photo := in.PhotoPath
+	if photo == "" {
+		photo = current.PhotoPath
+	}
+	available := 0
+	if in.Available {
+		available = 1
+	}
+	_, err = s.Store.DB.Exec(`UPDATE products SET name = ?, price = ?, description = ?, photo_path = ?,
+		available = ? WHERE id = ?`, in.Name, in.Price, in.Description, photo, available, id)
+	if err != nil {
+		return models.Product{}, err
+	}
+	return s.GetProduct(id)
+}
+
+func (s *Service) DeleteProduct(id int64) error {
+	if _, err := s.GetProduct(id); err != nil {
+		return err
+	}
+	_, err := s.Store.DB.Exec(`DELETE FROM products WHERE id = ?`, id)
+	return err
+}
+
+// ---------- edit & aksi post ----------
+
+type PostEdit struct {
+	Hook            *string `json:"hook"`
+	Caption         *string `json:"caption"`
+	Hashtags        *string `json:"hashtags"`
+	PostTime        *string `json:"post_time"`
+	VisualText      *string `json:"visual_text"`
+	ShowOnDirectory *bool   `json:"show_on_directory"`
+}
+
+func (s *Service) UpdatePost(id int64, in PostEdit) (models.Post, error) {
+	post, err := s.GetPost(id)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if post.Status == models.StatusPosted || post.Status == models.StatusArchived {
+		return models.Post{}, fmt.Errorf("%w: post berstatus %s tidak bisa diedit", ErrInvalid, post.Status)
+	}
+	if in.Hook != nil {
+		post.Hook = strings.TrimSpace(*in.Hook)
+	}
+	if in.Caption != nil {
+		post.Caption = strings.TrimSpace(*in.Caption)
+	}
+	if in.Hashtags != nil {
+		post.Hashtags = strings.TrimSpace(*in.Hashtags)
+	}
+	if in.VisualText != nil {
+		post.VisualText = strings.TrimSpace(*in.VisualText)
+	}
+	when := post.ScheduledAt
+	if in.PostTime != nil {
+		slot := strings.TrimSpace(*in.PostTime)
+		if _, err := time.Parse("15:04", slot); err != nil {
+			return models.Post{}, fmt.Errorf("%w: jam harus format HH:MM", ErrInvalid)
+		}
+		post.PostTime = slot
+		when = rescheduleSameDay(post.ScheduledAt, slot)
+	}
+	show := 0
+	if in.ShowOnDirectory != nil {
+		if *in.ShowOnDirectory {
+			show = 1
+		}
+	} else if post.ShowOnDirectory {
+		show = 1
+	}
+
+	_, err = s.Store.DB.Exec(`UPDATE content_posts SET hook = ?, caption = ?, hashtags = ?, visual_text = ?,
+		post_time = ?, scheduled_at = ?, show_on_directory = ?, updated_at = ? WHERE id = ?`,
+		post.Hook, post.Caption, post.Hashtags, post.VisualText, post.PostTime, when, show, now(), id)
+	if err != nil {
+		return models.Post{}, err
+	}
+	return s.GetPost(id)
+}
+
+// rescheduleSameDay memindahkan jam pada tanggal scheduled_at yang sama (WIB).
+func rescheduleSameDay(current, slot string) string {
+	parsed, err := time.Parse("15:04", slot)
+	if err != nil {
+		return current
+	}
+	base, err := time.Parse(time.RFC3339, current)
+	if err != nil {
+		return current
+	}
+	local := base.In(jakartaZone())
+	moved := time.Date(local.Year(), local.Month(), local.Day(), parsed.Hour(), parsed.Minute(), 0, 0, jakartaZone())
+	return moved.UTC().Format(time.RFC3339)
+}
+
+// RegeneratePost meminta AI menulis ulang hook/caption satu slot lalu render ulang poster.
+func (s *Service) RegeneratePost(ctx context.Context, postID int64, actor string) (models.Post, error) {
+	post, err := s.GetPost(postID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if post.Status == models.StatusPosted || post.Status == models.StatusArchived {
+		return models.Post{}, fmt.Errorf("%w: post berstatus %s tidak bisa di-regenerate", ErrInvalid, post.Status)
+	}
+	business, err := s.GetBusiness(post.BusinessID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if post.ProductID == nil {
+		return models.Post{}, fmt.Errorf("%w: post tanpa produk tidak bisa di-regenerate", ErrInvalid)
+	}
+	product, err := s.GetProduct(*post.ProductID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	day := time.Now()
+	if parsed, err := time.Parse(time.RFC3339, post.ScheduledAt); err == nil {
+		day = parsed.In(jakartaZone())
+	}
+
+	draft, err := s.AI.Generate(ctx, ai.Request{
+		BusinessName: business.Name,
+		Category:     business.Category,
+		City:         business.City,
+		Tone:         business.Tone,
+		ProductName:  product.Name,
+		Price:        product.Price,
+		Day:          day,
+		DayIndex:     post.DayIndex,
+	})
+	if err != nil {
+		return models.Post{}, err
+	}
+
+	slot := post.PostTime
+	if slot == "" {
+		slot = draft.PostTime
+	}
+	_, err = s.Store.DB.Exec(`UPDATE content_posts SET hook = ?, caption = ?, hashtags = ?, content_type = ?,
+		visual_text = ?, post_time = ?, updated_at = ? WHERE id = ?`,
+		draft.Hook, draft.Caption, draft.Hashtags, draft.ContentType, draft.VisualText, slot, now(), postID)
+	if err != nil {
+		return models.Post{}, err
+	}
+
+	refreshed, err := s.GetPost(postID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	tpl, err := s.templateByCode("")
+	if err != nil {
+		return models.Post{}, err
+	}
+	if refreshed.TemplateID != nil {
+		var code string
+		if err := s.Store.DB.QueryRow(`SELECT code FROM content_templates WHERE id = ?`, *refreshed.TemplateID).Scan(&code); err == nil && code != "" {
+			tpl, err = s.templateByCode(code)
+			if err != nil {
+				return models.Post{}, err
+			}
+		}
+	}
+	rel, err := s.renderPoster(ctx, refreshed, tpl)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if err := s.updatePoster(postID, rel); err != nil {
+		return models.Post{}, err
+	}
+	if err := s.addLog(postID, actorOr(actor), post.Status, post.Status, "regenerate konten"); err != nil {
+		return models.Post{}, err
+	}
+	return s.GetPost(postID)
+}
+
+// RejectPost mengarsipkan post yang tidak jadi tayang.
+func (s *Service) RejectPost(postID int64, actor, note string) (models.Post, error) {
+	post, err := s.GetPost(postID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if post.Status == models.StatusPosted || post.Status == models.StatusArchived {
+		return models.Post{}, fmt.Errorf("%w: post berstatus %s tidak bisa diarsipkan", ErrInvalid, post.Status)
+	}
+	if err := s.setStatus(postID, models.StatusArchived, "", ""); err != nil {
+		return models.Post{}, err
+	}
+	if err := s.addLog(postID, actorOr(actor), post.Status, models.StatusArchived, note); err != nil {
+		return models.Post{}, err
+	}
+	return s.GetPost(postID)
+}
+
+// PublishNow mempublikasikan post sekarang juga (mock/dry-run lewat Publisher).
+func (s *Service) PublishNow(ctx context.Context, postID int64, actor string) (models.Post, error) {
+	post, err := s.GetPost(postID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	switch post.Status {
+	case models.StatusApproved, models.StatusScheduled, models.StatusFailed:
+	default:
+		return models.Post{}, fmt.Errorf("%w: post berstatus %s belum bisa dipublikasikan", ErrInvalid, post.Status)
+	}
+	if err := s.validateReady(post); err != nil {
+		return models.Post{}, err
+	}
+
+	token, externalID := s.socialToken(post.BusinessID, post.Platform)
+	remoteID, pubErr := s.Publisher.Publish(ctx, social.PublishRequest{
+		PostID:      post.ID,
+		Platform:    post.Platform,
+		Caption:     post.Caption + "\n\n" + post.Hashtags,
+		ImagePath:   filepath.Join(s.Cfg.DataDir, filepath.FromSlash(post.PosterPath)),
+		AccessToken: token,
+		ExternalID:  externalID,
+	})
+	if pubErr != nil {
+		if err := s.setStatus(postID, models.StatusFailed, "", pubErr.Error()); err != nil {
+			return models.Post{}, err
+		}
+		if err := s.addLog(postID, actorOr(actor), post.Status, models.StatusFailed, pubErr.Error()); err != nil {
+			return models.Post{}, err
+		}
+		return s.GetPost(postID)
+	}
+	if err := s.setStatus(postID, models.StatusPosted, remoteID, ""); err != nil {
+		return models.Post{}, err
+	}
+	if err := s.addLog(postID, actorOr(actor), post.Status, models.StatusPosted, "publish now (mock)"); err != nil {
+		return models.Post{}, err
+	}
+	return s.GetPost(postID)
+}
+
+// RenderPoster mengubah template/badge poster lalu menggambar ulang.
+func (s *Service) RenderPoster(ctx context.Context, postID int64, templateCode, badge, headline string, actor string) (models.Post, error) {
+	post, err := s.GetPost(postID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if post.Status == models.StatusPosted {
+		return models.Post{}, fmt.Errorf("%w: poster post posted tidak bisa diubah", ErrInvalid)
+	}
+	tpl, err := s.templateByCode(templateCode)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if strings.TrimSpace(badge) != "" {
+		post.ContentType = strings.TrimSpace(badge)
+	}
+	if strings.TrimSpace(headline) != "" {
+		post.VisualText = strings.TrimSpace(headline)
+	}
+	rel, err := s.renderPoster(ctx, post, tpl)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if _, err := s.Store.DB.Exec(`UPDATE content_posts SET content_type = ?, visual_text = ?, template_id = ?,
+		poster_path = ?, updated_at = ? WHERE id = ?`,
+		post.ContentType, post.VisualText, tpl.ID, rel, now(), postID); err != nil {
+		return models.Post{}, err
+	}
+	if err := s.addLog(postID, actorOr(actor), post.Status, post.Status, "render ulang poster: "+tpl.Code); err != nil {
+		return models.Post{}, err
+	}
+	return s.GetPost(postID)
+}
+
+// ---------- validasi & helper ----------
+
+// validateReady memastikan syarat minimal sebelum approve/schedule/publish:
+// caption terisi, jam valid, dan ada minimal satu gambar (poster render atau foto produk).
+func (s *Service) validateReady(post models.Post) error {
+	if strings.TrimSpace(post.Caption) == "" {
+		return fmt.Errorf("%w: caption wajib diisi", ErrInvalid)
+	}
+	if _, err := time.Parse("15:04", strings.TrimSpace(post.PostTime)); err != nil {
+		return fmt.Errorf("%w: jam posting harus format HH:MM", ErrInvalid)
+	}
+	if post.PosterPath != "" && fileExists(filepath.Join(s.Cfg.DataDir, filepath.FromSlash(post.PosterPath))) {
+		return nil
+	}
+	if post.ProductID != nil {
+		if product, err := s.GetProduct(*post.ProductID); err == nil && product.PhotoPath != "" &&
+			fileExists(filepath.Join(s.Cfg.DataDir, filepath.FromSlash(product.PhotoPath))) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: minimal 1 gambar (foto produk atau poster)", ErrInvalid)
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func slugify(text string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(text)) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == ' ' || r == '-' || r == '_' || r == '/':
+			b.WriteRune('-')
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}

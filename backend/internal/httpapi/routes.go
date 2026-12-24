@@ -3,11 +3,8 @@ package httpapi
 
 import (
 	"errors"
-	"io"
-	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
@@ -65,11 +62,9 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 	})
 
 	api := app.Group("/api/v1")
-
 	api.Get("/health", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{"status": "ok", "version": "v1"})
 	})
-
 	api.Get("/templates", func(c *fiber.Ctx) error {
 		templates, err := svc.ListTemplates()
 		if err != nil {
@@ -78,275 +73,60 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 		return c.JSON(fiber.Map{"data": templates})
 	})
 
-	// --- businesses ---
+	// --- sisi publik (tanpa login) ---
 
-	api.Post("/businesses", func(c *fiber.Ctx) error {
-		var in models.Business
-		if err := c.BodyParser(&in); err != nil {
-			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
-		}
-		business, err := svc.CreateBusiness(in)
+	pub := api.Group("/public")
+	pub.Get("/businesses", func(c *fiber.Ctx) error {
+		items, err := svc.PublicBusinesses()
 		if err != nil {
 			return err
 		}
-		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": business})
+		return c.JSON(fiber.Map{"data": items})
 	})
-
-	api.Get("/businesses", func(c *fiber.Ctx) error {
-		items, err := svc.ListBusinesses()
+	pub.Get("/businesses/:slug", func(c *fiber.Ctx) error {
+		item, err := svc.PublicBusinessBySlug(c.Params("slug"))
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": item})
+	})
+	pub.Get("/feed", func(c *fiber.Ctx) error {
+		limit, _ := strconv.Atoi(c.Query("limit"))
+		items, err := svc.PublicFeed(limit)
 		if err != nil {
 			return err
 		}
 		return c.JSON(fiber.Map{"data": items})
 	})
 
-	api.Get("/businesses/:id", func(c *fiber.Ctx) error {
-		id, err := paramID(c, "id")
-		if err != nil {
-			return err
-		}
-		business, err := svc.GetBusiness(id)
-		if err != nil {
-			return err
-		}
-		return c.JSON(fiber.Map{"data": business})
-	})
+	// --- login admin UMKM ---
 
-	// --- products ---
-
-	api.Post("/businesses/:id/products", func(c *fiber.Ctx) error {
-		id, err := paramID(c, "id")
-		if err != nil {
-			return err
-		}
-		var in models.Product
-		if err := c.BodyParser(&in); err != nil {
-			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
-		}
-		product, err := svc.CreateProduct(id, in)
-		if err != nil {
-			return err
-		}
-		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": product})
-	})
-
-	api.Get("/businesses/:id/products", func(c *fiber.Ctx) error {
-		id, err := paramID(c, "id")
-		if err != nil {
-			return err
-		}
-		if _, err := svc.GetBusiness(id); err != nil {
-			return err
-		}
-		items, err := svc.ListProducts(id)
-		if err != nil {
-			return err
-		}
-		return c.JSON(fiber.Map{"data": items})
-	})
-
-	// --- social accounts ---
-
-	api.Post("/businesses/:id/social-accounts", func(c *fiber.Ctx) error {
-		id, err := paramID(c, "id")
-		if err != nil {
-			return err
-		}
+	api.Post("/auth/login", func(c *fiber.Ctx) error {
 		var in struct {
-			Platform    string `json:"platform"`
-			AccountName string `json:"account_name"`
-			ExternalID  string `json:"external_id"`
-			AccessToken string `json:"access_token"`
+			Slug     string `json:"slug"`
+			Password string `json:"password"`
 		}
 		if err := c.BodyParser(&in); err != nil {
 			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
 		}
-		account, err := svc.AddSocialAccount(id, models.SocialAccount{
-			Platform:    in.Platform,
-			AccountName: in.AccountName,
-			ExternalID:  in.ExternalID,
-		}, in.AccessToken)
+		token, business, err := svc.Login(in.Slug, in.Password)
 		if err != nil {
-			return err
+			return fiber.NewError(fiber.StatusUnauthorized, err.Error())
 		}
-		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": account})
+		return c.JSON(fiber.Map{"data": fiber.Map{"token": token, "business": business}})
 	})
 
-	// --- uploads ---
-
-	api.Post("/uploads", func(c *fiber.Ctx) error {
-		file, err := c.FormFile("file")
-		if err != nil {
-			return fiber.NewError(fiber.StatusBadRequest, "field multipart 'file' wajib ada")
-		}
-		src, err := file.Open()
-		if err != nil {
+	api.Post("/auth/logout", func(c *fiber.Ctx) error {
+		token := bearerToken(c.Get("Authorization"))
+		if err := svc.Logout(token); err != nil {
 			return err
 		}
-		defer src.Close()
-
-		data, err := io.ReadAll(src)
-		if err != nil {
-			return err
-		}
-		rel, err := svc.SaveUpload(filepath.Ext(file.Filename), data)
-		if err != nil {
-			return err
-		}
-		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": fiber.Map{
-			"path": rel,
-			"url":  cfg.PublicBaseURL + "/media/" + rel,
-		}})
+		return c.JSON(fiber.Map{"data": fiber.Map{"ok": true}})
 	})
 
-	// --- schedule & posts ---
+	mountAdmin(api.Group("/admin", requireAuth(svc)), svc, cfg)
 
-	api.Post("/businesses/:id/schedule", func(c *fiber.Ctx) error {
-		id, err := paramID(c, "id")
-		if err != nil {
-			return err
-		}
-		var in struct {
-			Days         int    `json:"days"`
-			Platform     string `json:"platform"`
-			TemplateCode string `json:"template_code"`
-		}
-		_ = c.BodyParser(&in)
-		if in.Days == 0 {
-			in.Days = 7
-		}
-		posts, err := svc.GenerateSchedule(id, in.Days, in.Platform, in.TemplateCode)
-		if err != nil {
-			return err
-		}
-		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": posts})
-	})
-
-	api.Get("/posts", func(c *fiber.Ctx) error {
-		businessID, _ := strconv.ParseInt(c.Query("business_id"), 10, 64)
-		posts, err := svc.ListPosts(businessID, c.Query("status"))
-		if err != nil {
-			return err
-		}
-		return c.JSON(fiber.Map{"data": posts})
-	})
-
-	api.Get("/posts/:id", func(c *fiber.Ctx) error {
-		id, err := paramID(c, "id")
-		if err != nil {
-			return err
-		}
-		post, err := svc.GetPost(id)
-		if err != nil {
-			return err
-		}
-		return c.JSON(fiber.Map{"data": post})
-	})
-
-	api.Get("/posts/:id/logs", func(c *fiber.Ctx) error {
-		id, err := paramID(c, "id")
-		if err != nil {
-			return err
-		}
-		logs, err := svc.ListLogs(id)
-		if err != nil {
-			return err
-		}
-		return c.JSON(fiber.Map{"data": logs})
-	})
-
-	api.Post("/posts/:id/approve", func(c *fiber.Ctx) error {
-		id, err := paramID(c, "id")
-		if err != nil {
-			return err
-		}
-		var in struct {
-			Actor string `json:"actor"`
-			Note  string `json:"note"`
-		}
-		_ = c.BodyParser(&in)
-		post, err := svc.Approve(id, in.Actor, in.Note)
-		if err != nil {
-			return err
-		}
-		return c.JSON(fiber.Map{"data": post})
-	})
-
-	api.Post("/posts/:id/schedule", func(c *fiber.Ctx) error {
-		id, err := paramID(c, "id")
-		if err != nil {
-			return err
-		}
-		var in struct {
-			ScheduledAt string `json:"scheduled_at"`
-			Actor       string `json:"actor"`
-			Note        string `json:"note"`
-		}
-		if err := c.BodyParser(&in); err != nil {
-			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
-		}
-		// scheduled_at opsional: kalau kosong pakai slot rencana AI (hari_ke + jam_posting).
-		var when time.Time
-		if raw := strings.TrimSpace(in.ScheduledAt); raw != "" {
-			parsed, err := time.Parse(time.RFC3339, raw)
-			if err != nil {
-				return fiber.NewError(fiber.StatusBadRequest, "scheduled_at harus RFC3339, contoh 2026-12-24T10:00:00Z")
-			}
-			when = parsed
-		}
-		post, err := svc.SchedulePost(id, when, in.Actor, in.Note)
-		if err != nil {
-			return err
-		}
-		return c.JSON(fiber.Map{"data": post})
-	})
-
-	// --- menu: OCR mock + impor CSV ---
-
-	api.Post("/ocr/menu", func(c *fiber.Ctx) error {
-		file, err := c.FormFile("file")
-		if err != nil {
-			return fiber.NewError(fiber.StatusBadRequest, "field multipart 'file' wajib ada")
-		}
-		items, err := svc.ParseMenuImage(file.Filename)
-		if err != nil {
-			return err
-		}
-		return c.JSON(fiber.Map{"data": fiber.Map{"source": "mock", "items": items}})
-	})
-
-	api.Post("/businesses/:id/products/import", func(c *fiber.Ctx) error {
-		id, err := paramID(c, "id")
-		if err != nil {
-			return err
-		}
-		var in struct {
-			CSV string `json:"csv"`
-		}
-		if err := c.BodyParser(&in); err != nil {
-			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
-		}
-		products, err := svc.ImportProductsCSV(id, in.CSV)
-		if err != nil {
-			return err
-		}
-		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": products})
-	})
-
-	// --- WhatsApp approval (stub) ---
-
-	api.Post("/businesses/:id/whatsapp/notify", func(c *fiber.Ctx) error {
-		id, err := paramID(c, "id")
-		if err != nil {
-			return err
-		}
-		reminder, err := svc.WhatsAppReminder(id)
-		if err != nil {
-			return err
-		}
-		return c.JSON(fiber.Map{"data": reminder, "mock": true})
-	})
-
+	// --- WhatsApp approval (stub, ditunda) ---
 	api.Post("/whatsapp/webhook", func(c *fiber.Ctx) error {
 		var in struct {
 			From    string `json:"from"`
@@ -363,6 +143,42 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 	})
 
 	return app
+}
+
+func requireAuth(svc *service.Service) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		business, err := svc.BusinessByToken(bearerToken(c.Get("Authorization")))
+		if err != nil {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+				"error":   "unauthorized",
+				"message": err.Error(),
+			})
+		}
+		c.Locals("businessID", business.ID)
+		c.Locals("business", business)
+		return c.Next()
+	}
+}
+
+func bearerToken(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if len(raw) > 7 && strings.EqualFold(raw[:7], "Bearer ") {
+		return strings.TrimSpace(raw[7:])
+	}
+	return raw
+}
+
+func businessID(c *fiber.Ctx) int64 {
+	id, _ := c.Locals("businessID").(int64)
+	return id
+}
+
+func actor(c *fiber.Ctx) string {
+	business, _ := c.Locals("business").(models.Business)
+	if business.Name == "" {
+		return "admin"
+	}
+	return "admin:" + business.Name
 }
 
 func paramID(c *fiber.Ctx, name string) (int64, error) {

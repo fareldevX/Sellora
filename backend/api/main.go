@@ -25,6 +25,9 @@ func main() {
 	defer st.Close()
 
 	svc := service.New(cfg, st, log.Default())
+	if err := svc.EnsureDemoSeed(context.Background()); err != nil {
+		log.Fatalf("seed demo gagal: %v", err)
+	}
 	app := httpapi.NewApp(cfg, svc)
 
 	serverErr := make(chan error, 1)

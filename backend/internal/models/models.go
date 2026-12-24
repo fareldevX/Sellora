@@ -7,6 +7,7 @@ const (
 	StatusScheduled = "scheduled"
 	StatusPosted    = "posted"
 	StatusFailed    = "failed"
+	StatusArchived  = "archived"
 )
 
 type Business struct {
@@ -17,6 +18,11 @@ type Business struct {
 	Description string `json:"description"`
 	Tone        string `json:"tone"`
 	WhatsApp    string `json:"whatsapp"`
+	Slug        string `json:"slug"`
+	BrandColor  string `json:"brand_color"`
+	LogoPath    string `json:"logo_path"`
+	LogoURL     string `json:"logo_url"`
+	ShowOnDirectory bool `json:"show_on_directory"`
 	CreatedAt   string `json:"created_at"`
 	UpdatedAt   string `json:"updated_at"`
 }
@@ -29,6 +35,7 @@ type Product struct {
 	Description string `json:"description"`
 	PhotoPath   string `json:"photo_path"`
 	PhotoURL    string `json:"photo_url"`
+	Available   bool   `json:"available"`
 	CreatedAt   string `json:"created_at"`
 }
 
@@ -61,6 +68,9 @@ type Post struct {
 	PosterURL    string `json:"poster_url"`
 	RemotePostID string `json:"remote_post_id"`
 	ErrorMessage string `json:"error_message"`
+	ShowOnDirectory bool `json:"show_on_directory"`
+	BusinessName string `json:"business_name"`
+	BusinessSlug string `json:"business_slug"`
 	CreatedAt    string `json:"created_at"`
 	UpdatedAt    string `json:"updated_at"`
 }
@@ -72,6 +82,7 @@ type SocialAccount struct {
 	AccountName string `json:"account_name"`
 	ExternalID  string `json:"external_id"`
 	Status      string `json:"status"`
+	TokenStatus string `json:"token_status"`
 	CreatedAt   string `json:"created_at"`
 }
 

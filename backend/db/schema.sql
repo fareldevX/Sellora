@@ -9,6 +9,11 @@ CREATE TABLE IF NOT EXISTS businesses (
   description TEXT NOT NULL DEFAULT '',
   tone        TEXT NOT NULL DEFAULT 'ramah',
   whatsapp    TEXT NOT NULL DEFAULT '',
+  slug        TEXT NOT NULL DEFAULT '',
+  brand_color TEXT NOT NULL DEFAULT '#4c1d95',
+  logo_path   TEXT NOT NULL DEFAULT '',
+  show_on_directory INTEGER NOT NULL DEFAULT 1,
+  password_hash TEXT NOT NULL DEFAULT '',
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
@@ -20,6 +25,7 @@ CREATE TABLE IF NOT EXISTS products (
   price       INTEGER NOT NULL DEFAULT 0,
   description TEXT NOT NULL DEFAULT '',
   photo_path  TEXT NOT NULL DEFAULT '',
+  available   INTEGER NOT NULL DEFAULT 1,
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_products_business ON products(business_id);
@@ -64,10 +70,11 @@ CREATE TABLE IF NOT EXISTS content_posts (
   visual_text   TEXT NOT NULL DEFAULT '',
   scheduled_at  TEXT NOT NULL DEFAULT '',
   status        TEXT NOT NULL DEFAULT 'draft'
-                CHECK (status IN ('draft', 'approved', 'scheduled', 'posted', 'failed')),
+                CHECK (status IN ('draft', 'approved', 'scheduled', 'posted', 'failed', 'archived')),
   poster_path   TEXT NOT NULL DEFAULT '',
   remote_post_id TEXT NOT NULL DEFAULT '',
   error_message TEXT NOT NULL DEFAULT '',
+  show_on_directory INTEGER NOT NULL DEFAULT 0,
   created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
@@ -84,3 +91,11 @@ CREATE TABLE IF NOT EXISTS approval_logs (
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_logs_post ON approval_logs(post_id);
+
+-- Sesi login admin UMKM (token bearer).
+CREATE TABLE IF NOT EXISTS sessions (
+  token       TEXT PRIMARY KEY,
+  business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_businesses_slug ON businesses(slug) WHERE slug != '';
