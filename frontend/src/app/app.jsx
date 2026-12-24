@@ -141,7 +141,7 @@ function App() {
     })
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-8 text-left">
+    <main className="mx-auto w-full max-w-5xl px-4 py-8 text-left">
       <header className="mb-6">
         <p className="text-xs font-semibold uppercase tracking-widest text-violet-600">Sellora</p>
         <h1 className="text-2xl font-bold text-slate-900">Dashboard konten UMKM</h1>
@@ -221,7 +221,7 @@ function App() {
               tutup
             </button>
           </div>
-          <img src={preview.poster_url} alt={`Poster detail ${preview.id}`} className="w-full rounded-lg border border-slate-200" />
+          <img src={preview.poster_url} alt={`Poster detail ${preview.id}`} className="mx-auto max-h-[80vh] w-full rounded-lg border border-slate-200 object-contain" />
           <p className="mt-2 text-xs text-slate-600">
             {preview.day_index ? `Hari ${preview.day_index} · ${preview.post_time} · ${preview.content_type}` : preview.platform}
           </p>

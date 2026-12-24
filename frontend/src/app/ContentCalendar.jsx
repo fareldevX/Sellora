@@ -11,7 +11,7 @@ export default function ContentCalendar({ posts, busy, onApprove, onSchedule, on
   const days = Array.from({ length: 7 }, (_, i) => i + 1)
 
   return (
-    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-3 md:grid-cols-2">
       {days.map((day) => {
         const dayPosts = posts.filter((post) => post.day_index === day)
         return (
@@ -29,7 +29,9 @@ export default function ContentCalendar({ posts, busy, onApprove, onSchedule, on
                 {post.content_type && <p className="text-[11px] font-semibold text-slate-500">{post.content_type}</p>}
                 <p className="text-sm font-semibold text-slate-900">{post.hook}</p>
                 {post.poster_url && (
-                  <img src={post.poster_url} alt={`Poster ${post.content_type} hari ${day}`} className="aspect-square w-full rounded-lg border border-slate-200 object-cover" />
+                  <button type="button" onClick={() => onOpen(post)} className="block w-full" aria-label={`Perbesar poster hari ${day}`}>
+                    <img src={post.poster_url} alt={`Poster ${post.content_type} hari ${day}`} className="aspect-square w-full rounded-lg border border-slate-200 object-cover" />
+                  </button>
                 )}
                 <p className="text-[11px] text-slate-500 line-clamp-2">{post.caption}</p>
                 <div className="flex gap-2 pt-1">
