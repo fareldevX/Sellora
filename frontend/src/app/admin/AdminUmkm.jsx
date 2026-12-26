@@ -38,13 +38,14 @@ function AdminUmkm() {
   }, [load])
 
   async function openDetail(row) {
-    setDetail(null)
+    setDetail({ business: row, products: [], posts: [] })
     setReason('')
     try {
       const data = await api(`/api/v1/super/businesses/${row.id}`)
       setDetail(data)
     } catch (err) {
       toast(err.message, 'error')
+      setDetail(null)
     }
   }
 
@@ -56,8 +57,7 @@ function AdminUmkm() {
       setConfirm(null)
       setRows(await load())
       if (detail) {
-        const fresh = await api(`/api/v1/super/businesses/${target.id}`)
-        setDetail(fresh)
+        setDetail(await api(`/api/v1/super/businesses/${target.id}`))
       }
     } catch (err) {
       toast(err.message, 'error')
@@ -66,9 +66,43 @@ function AdminUmkm() {
     }
   }
 
+  function ask(action, row, label, extra = {}) {
+    setConfirm({ action, row, label, ...extra })
+  }
+
+  const actionsFor = (row) => (
+    <div className="flex flex-wrap gap-2">
+      {row.verification_status !== 'verified' && (
+        <button disabled={busy} onClick={() => ask('verify', row, 'Setujui (Verify)')} className={btnPrimary}>
+          Setujui (Verify)
+        </button>
+      )}
+      <button
+        disabled={busy}
+        onClick={() => ask('reject', row, 'Tolak pengajuan', { danger: true })}
+        className="rounded-lg border border-rose-300 px-3 py-1.5 text-sm font-semibold text-rose-700 disabled:opacity-50"
+      >
+        Tolak
+      </button>
+      {row.verification_status === 'suspended' ? (
+        <button disabled={busy} onClick={() => ask('activate', row, 'Aktifkan Kembali')} className={btnGhost}>
+          Aktifkan Kembali
+        </button>
+      ) : (
+        <button
+          disabled={busy}
+          onClick={() => ask('suspend', row, 'Suspend usaha', { danger: true })}
+          className={btnGhost}
+        >
+          Suspend
+        </button>
+      )}
+    </div>
+  )
+
   return (
     <>
-      <Panel title="Pendaftar UMKM">
+      <Panel title="Antrean verifikasi & manajemen UMKM">
         <div className="flex flex-wrap items-center gap-2">
           {FILTERS.map((item) => (
             <button
@@ -109,128 +143,126 @@ function AdminUmkm() {
                     {row.post_count} konten
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <button onClick={() => openDetail(row)} className={btnGhost}>
-                    Detail
-                  </button>
-                  {row.verification_status !== 'verified' && (
-                    <button
-                      disabled={busy}
-                      onClick={() => setConfirm({ action: 'verify', row, label: 'Setujui (Verify)' })}
-                      className={btnPrimary}
-                    >
-                      Setujui
-                    </button>
-                  )}
-                  {row.verification_status !== 'suspended' && (
-                    <button
-                      disabled={busy}
-                      onClick={() => setConfirm({ action: 'suspend', row, label: 'Suspend' })}
-                      className="rounded-lg border border-rose-300 px-3 py-1.5 text-sm font-semibold text-rose-700 disabled:opacity-50"
-                    >
-                      Suspend
-                    </button>
-                  )}
-                  {row.verification_status === 'suspended' && (
-                    <button disabled={busy} onClick={() => setConfirm({ action: 'activate', row, label: 'Aktifkan Kembali' })} className={btnGhost}>
-                      Aktifkan Kembali
-                    </button>
-                  )}
-                </div>
+                <button onClick={() => openDetail(row)} className={btnGhost}>
+                  Tinjau
+                </button>
               </div>
-              {detail?.business?.id === row.id && <Detail data={detail} />}
             </li>
           ))}
         </ul>
       </Panel>
 
       {detail?.business && (
-        <Panel title={`Aksi untuk ${detail.business.name}`}>
-          <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Alasan penolakan / catatan admin
-            <textarea
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              rows={2}
-              placeholder="Tulis alasan penolakan atau catatan (wajib untuk Tolak)"
-              className={`${input} mt-1`}
-            />
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <button
-              disabled={busy}
-              onClick={() => setConfirm({ action: 'verify', row: detail.business, label: 'Setujui (Verify)' })}
-              className={btnPrimary}
-            >
-              Setujui (Verify)
-            </button>
-            <button
-              disabled={busy}
-              onClick={() => setConfirm({ action: 'reject', row: detail.business, label: `Tolak ${detail.business.name}`, message: reason || 'Isi alasan penolakan di kotak di atas dulu kalau mau menolak.', danger: true })}
-              className="rounded-lg border border-rose-300 px-3 py-1.5 text-sm font-semibold text-rose-700 disabled:opacity-50"
-            >
-              Tolak (dengan alasan)
-            </button>
-            <button disabled={busy} onClick={() => setConfirm({ action: 'suspend', row: detail.business, label: 'Suspend' })} className={btnGhost}>
-              Suspend
-            </button>
-            <button disabled={busy} onClick={() => setConfirm({ action: 'activate', row: detail.business, label: 'Aktifkan Kembali' })} className={btnGhost}>
-              Aktifkan Kembali
-            </button>
-          </div>
-        </Panel>
+        <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/40" onClick={() => setDetail(null)}>
+          <aside
+            className="h-full w-full max-w-md overflow-y-auto bg-white p-4 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-3">
+                {detail.business.logo_url ? (
+                  <img src={detail.business.logo_url} alt="" className="h-12 w-12 rounded-lg object-cover" />
+                ) : (
+                  <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-violet-100 text-lg font-bold text-violet-700">
+                    {detail.business.name?.slice(0, 1)}
+                  </span>
+                )}
+                <div>
+                  <p className="font-semibold text-slate-900">{detail.business.name}</p>
+                  <p className="text-xs text-slate-500">{detail.business.slug}</p>
+                </div>
+              </div>
+              <button onClick={() => setDetail(null)} className="rounded-lg border border-slate-300 px-3 py-1 text-sm font-semibold text-slate-700">
+                Tutup
+              </button>
+            </div>
+
+            <p className="mt-3 text-sm text-slate-700">
+              {detail.business.category || '-'} · {detail.business.city || '-'}
+            </p>
+            <p className="text-sm text-slate-600">Alamat: {detail.business.address || '-'}</p>
+            <p className="text-sm text-slate-600">Jam buka: {detail.business.open_hours || '-'}</p>
+            <p className="text-sm text-slate-600">Kontak: WA {detail.business.whatsapp || '-'}</p>
+            {detail.business.description && <p className="mt-1 text-sm text-slate-600">{detail.business.description}</p>}
+            <p className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${VERIFY_STYLE[detail.business.verification_status] ?? ''}`}>
+              {VERIFY_LABEL[detail.business.verification_status] ?? detail.business.verification_status}
+            </p>
+            {detail.business.rejection_reason && (
+              <p className="mt-2 text-sm text-rose-700">Alasan penolakan terakhir: {detail.business.rejection_reason}</p>
+            )}
+
+            <div className="mt-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Menu terupload ({detail.products?.length ?? 0})
+              </p>
+              {(detail.products?.length ?? 0) === 0 ? (
+                <p className="mt-1 text-sm text-slate-500">Belum ada menu.</p>
+              ) : (
+                <ul className="mt-2 space-y-2">
+                  {detail.products.map((product) => (
+                    <li key={product.id} className="flex items-center gap-2 rounded-lg border border-slate-200 p-2">
+                      {product.photo_url ? (
+                        <img src={product.photo_url} alt="" className="h-12 w-12 rounded object-cover" />
+                      ) : (
+                        <span className="flex h-12 w-12 items-center justify-center rounded bg-slate-100 text-xs text-slate-400">
+                          no foto
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-900">{product.name}</p>
+                        <p className="text-xs text-slate-500">
+                          {rupiah(product.price)} {product.available ? '' : '· habis'}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <label className="mt-4 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Alasan penolakan / catatan admin
+              <textarea
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                rows={2}
+                placeholder="Wajib diisi kalau mau menolak"
+                className={`${input} mt-1`}
+              />
+            </label>
+            <div className="mt-3">{actionsFor(detail.business)}</div>
+            <p className="mt-3 text-xs text-slate-500">
+              {detail.posts?.length ?? 0} konten terbaru tercatat
+              {detail.business.verified_at ? ` · diverifikasi ${detail.business.verified_at}` : ''}
+              {detail.business.verified_by ? ` oleh ${detail.business.verified_by}` : ''}
+            </p>
+          </aside>
+        </div>
       )}
 
       <Confirm
         open={Boolean(confirm)}
         title={`${confirm?.label ?? ''} - ${confirm?.row?.name ?? ''}`}
-        message={confirm?.message ?? 'Aksi ini tercatat di audit log admin.'}
+        message={
+          confirm?.action === 'reject' && !reason.trim()
+            ? 'Alasan penolakan masih kosong. Tulis alasan di kotak catatan dulu.'
+            : confirm?.message ?? 'Aksi ini tercatat di audit log admin.'
+        }
         confirmLabel="Lanjutkan"
-        danger={confirm?.danger || confirm?.action === 'suspend'}
+        danger={confirm?.danger}
         busy={busy}
         onCancel={() => setConfirm(null)}
-        onConfirm={() =>
-          runAction(
-            confirm.action,
-            confirm.row,
-            confirm.action === 'reject' ? { reason } : confirm.action === 'verify' || confirm.action === 'suspend' ? { note: reason } : {},
-            `${confirm.label} berhasil`,
-          )
-        }
+        onConfirm={() => {
+          if (confirm.action === 'reject' && !reason.trim()) {
+            toast('Alasan penolakan wajib diisi', 'error')
+            setConfirm(null)
+            return
+          }
+          const body = confirm.action === 'reject' ? { reason } : confirm.action === 'verify' || confirm.action === 'suspend' ? { note: reason } : {}
+          runAction(confirm.action, confirm.row, body, `${confirm.label} berhasil`)
+        }}
       />
     </>
-  )
-}
-
-function Detail({ data }) {
-  const { business, products = [], posts = [] } = data
-  return (
-    <div className="mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
-      <p className="font-semibold text-slate-900">{business.name}</p>
-      <p className="text-slate-600">
-        {business.category || '-'} · {business.city || '-'} · WA {business.whatsapp || '-'}
-      </p>
-      <p className="text-slate-600">Alamat: {business.address || '-'}</p>
-      <p className="text-slate-600">Jam buka: {business.open_hours || '-'}</p>
-      {business.description && <p className="text-slate-600">{business.description}</p>}
-      {business.rejection_reason && <p className="text-rose-700">Alasan penolakan terakhir: {business.rejection_reason}</p>}
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Sampel menu ({products.length})</p>
-        <ul className="mt-1 space-y-1">
-          {products.slice(0, 5).map((p) => (
-            <li key={p.id} className="text-slate-700">
-              {p.name} - {rupiah(p.price)} {p.available ? '' : '(habis)'}
-            </li>
-          ))}
-          {products.length === 0 && <li className="text-slate-500">Belum ada menu.</li>}
-        </ul>
-      </div>
-      <p className="text-xs text-slate-500">
-        {posts.length} konten terbaru tercatat
-        {business.verified_at ? ` · diverifikasi ${business.verified_at}` : ''}
-        {business.verified_by ? ` oleh ${business.verified_by}` : ''}
-      </p>
-    </div>
   )
 }
 

@@ -87,9 +87,12 @@ func (s *Service) ResubmitVerification(businessID int64, actor string) (models.B
 
 // Audit mencatat satu aksi pengelola platform.
 func (s *Service) Audit(actor, action, targetType string, targetID int64, targetName, note string) error {
+	// admin_id = username platform_admins (tabel akun platform pakai username sebagai PK).
+	adminID := ""
+	_ = s.Store.DB.QueryRow(`SELECT username FROM platform_admins WHERE name = ? LIMIT 1`, actor).Scan(&adminID)
 	_, err := s.Store.DB.Exec(`INSERT INTO admin_audit_logs
-		(actor, action, target_type, target_id, target_name, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		actor, action, targetType, targetID, targetName, note, now())
+		(admin_id, actor, action, target_type, target_id, target_name, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		adminID, actor, action, targetType, targetID, targetName, note, now())
 	return err
 }
 
@@ -98,7 +101,7 @@ func (s *Service) ListAuditLogs(limit int) ([]models.AdminAuditLog, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	rows, err := s.Store.DB.Query(`SELECT id, actor, action, target_type, target_id, target_name, note, created_at
+	rows, err := s.Store.DB.Query(`SELECT id, admin_id, actor, action, target_type, target_id, target_name, note, created_at
 		FROM admin_audit_logs ORDER BY id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -107,7 +110,7 @@ func (s *Service) ListAuditLogs(limit int) ([]models.AdminAuditLog, error) {
 	out := []models.AdminAuditLog{}
 	for rows.Next() {
 		var l models.AdminAuditLog
-		if err := rows.Scan(&l.ID, &l.Actor, &l.Action, &l.TargetType, &l.TargetID, &l.TargetName, &l.Note, &l.CreatedAt); err != nil {
+		if err := rows.Scan(&l.ID, &l.AdminID, &l.Actor, &l.Action, &l.TargetType, &l.TargetID, &l.TargetName, &l.Note, &l.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
@@ -126,6 +129,7 @@ type SuperOverview struct {
 	TotalPosts       int `json:"total_posts"`
 	PostsThisMonth   int `json:"posts_this_month"`
 	PostedThisMonth  int `json:"posted_this_month"`
+	PostedTotal      int `json:"posted_total"`
 }
 
 // SuperOverview menghitung statistik platform.
@@ -150,6 +154,7 @@ func (s *Service) SuperOverview() (SuperOverview, error) {
 		{&o.TotalPosts, `SELECT COUNT(*) FROM content_posts`, nil},
 		{&o.PostsThisMonth, `SELECT COUNT(*) FROM content_posts WHERE substr(created_at, 1, 7) = ?`, []any{thisMonth()}},
 		{&o.PostedThisMonth, `SELECT COUNT(*) FROM content_posts WHERE status = 'posted' AND substr(updated_at, 1, 7) = ?`, []any{thisMonth()}},
+		{&o.PostedTotal, `SELECT COUNT(*) FROM content_posts WHERE status = 'posted'`, nil},
 	}
 	for _, st := range steps {
 		n, err := count(st.q, st.args...)

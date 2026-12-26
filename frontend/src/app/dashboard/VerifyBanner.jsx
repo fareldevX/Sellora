@@ -32,17 +32,22 @@ function VerifyBanner({ business, onUpdated }) {
     }
   }
 
-  const profileDone = Boolean(business?.category && business?.whatsapp && business?.description)
-  const menuDone = (overview?.total_menus ?? 0) >= 3
+  const profileDone = Boolean(business?.name && business?.category && business?.address && business?.whatsapp)
+  const menuDone = (overview?.menus_with_photo ?? 0) >= 3
   const verified = status === 'verified'
   const scheduleDone = (overview?.draft_count ?? 0) + (overview?.posted_count ?? 0) > 0
   const steps = [
-    { label: 'Lengkapi profil toko', done: profileDone, href: '/dashboard/profile' },
-    { label: 'Upload minimal 3 menu', done: menuDone, href: '/dashboard/menus' },
-    { label: 'Menunggu verifikasi Admin', done: verified, href: status === 'rejected' ? '/dashboard/profile' : null },
-    { label: 'Generate jadwal konten pertama', done: scheduleDone, href: '/dashboard/calendar' },
+    { label: 'Lengkapi profil usaha (kategori, alamat, kontak)', done: profileDone, href: '/dashboard/profile' },
+    { label: `Upload minimal 3 menu dengan foto asli (${overview?.menus_with_photo ?? 0}/3)`, done: menuDone, href: '/dashboard/menus' },
+    {
+      label: verified ? 'Sudah diverifikasi Admin' : status === 'rejected' ? 'Ditolak Admin, ajukan ulang' : 'Ajukan / tunggu verifikasi Admin',
+      done: verified,
+      href: status === 'rejected' ? '/dashboard/profile' : null,
+    },
+    { label: 'Generate jadwal konten AI pertama', done: scheduleDone, href: '/dashboard/calendar' },
   ]
   const allDone = steps.every((s) => s.done)
+  const progress = steps.filter((s) => s.done).length
 
   return (
     <>
@@ -52,6 +57,9 @@ function VerifyBanner({ business, onUpdated }) {
           <p className="mt-1">
             Kamu tetap bisa mengisi profil dan menu. Direktori publik dan fitur auto-post terbuka setelah usaha
             diverifikasi.
+          </p>
+          <p className="mt-2 text-xs">
+            Progres persiapan: {progress} dari {steps.length} langkah selesai.
           </p>
         </div>
       )}
@@ -66,8 +74,11 @@ function VerifyBanner({ business, onUpdated }) {
       )}
       {status === 'suspended' && (
         <div className="rounded-xl border border-slate-300 bg-slate-100 p-4 text-sm text-slate-800">
-          <p className="font-semibold">Akun disuspend Admin</p>
-          <p className="mt-1">Toko tidak tampil di direktori publik. Hubungi admin platform untuk mengaktifkan kembali.</p>
+          <p className="font-semibold">Akun dinonaktifkan sementara oleh Admin</p>
+          <p className="mt-1">
+            Toko tidak tampil di direktori publik dan fitur promosi dikunci. Hubungi admin platform untuk
+            mengaktifkan kembali akun.
+          </p>
         </div>
       )}
 

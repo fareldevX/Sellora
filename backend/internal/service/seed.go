@@ -110,6 +110,54 @@ func (s *Service) EnsureDemoSeed(ctx context.Context) error {
 			return err
 		}
 	}
+	return s.seedPendingDemo()
+}
+
+// seedPendingDemo mengisi 1 UMKM contoh berstatus PENDING (buat uji antrean verifikasi).
+func (s *Service) seedPendingDemo() error {
+	menus := []demoMenu{
+		{"Es Kopi Susu Gula Aren", 18000, "Kopi susu dengan gula aren asli", color.RGBA{120, 53, 15, 255}},
+		{"Roti Bakar Coklat Keju", 15000, "Roti bakar tebal isi coklat dan keju", color.RGBA{161, 98, 7, 255}},
+	}
+	business, err := s.CreateBusiness(models.Business{
+		Name:        "Kedai Kopi Pelangi",
+		Category:    "Minuman",
+		City:        "Tegal",
+		Description: "Kedai kopi kecil dengan menu kopi susu dan roti bakar.",
+		Address:     "Jl. AIP Muthahar No. 5, Tegal",
+		OpenHours:   "Setiap hari 15.00 - 23.00",
+		Tone:        "santai",
+		WhatsApp:    "081298765432",
+		Slug:        "kedai-kopi-pelangi",
+		BrandColor:  "#0f766e",
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.SetPassword(business.ID, DemoPassword); err != nil {
+		return err
+	}
+	business.Slug = "kedai-kopi-pelangi"
+	business.BrandColor = "#0f766e"
+	business.Address = "Jl. AIP Muthahar No. 5, Tegal"
+	business.OpenHours = "Setiap hari 15.00 - 23.00"
+	if _, err := s.UpdateBusiness(business.ID, business); err != nil {
+		return err
+	}
+	for i, menu := range menus {
+		rel := "uploads/seed-pending-menu-" + itoa(i+1) + ".png"
+		if err := writePlaceholderPhoto(filepath.Join(s.Cfg.DataDir, filepath.FromSlash(rel)), menu.Color); err != nil {
+			return err
+		}
+		if _, err := s.CreateProduct(business.ID, models.Product{
+			Name:        menu.Name,
+			Price:       menu.Price,
+			Description: menu.Description,
+			PhotoPath:   rel,
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

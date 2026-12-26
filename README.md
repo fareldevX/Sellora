@@ -72,7 +72,7 @@ Dashboard UMKM (role `UMKM_OWNER`, token disimpan di `localStorage`):
 - `/dashboard/posters` — preview + render ulang poster (ganti template, badge, teks utama)
 - `/dashboard/accounts` — akun IG/FB mode mock/dry-run + status token
 
-Panel Super Admin (role `SUPER_ADMIN`, semua route `/admin/*` dan API `/api/v1/super/*` menolak role lain dengan 403):
+Panel Super Admin (role `SUPER_ADMIN`, semua route `/admin/*` dan API `/api/v1/super/*` menolak role lain dengan 403). `/admin/umkm` pakai drawer tinjau (profil, alamat, kontak, logo, contoh menu + foto) berisi tombol Setujui / Tolak (alasan wajib) / Suspend-Aktifkan:
 
 - `/admin` — ringkasan platform: total UMKM (pending, verified, rejected, suspended), total menu, konten dibuat/tayang bulan ini, 10 audit log terakhir
 - `/admin/umkm` — daftar pendaftar dengan filter status + pencarian; detail profil/alamat/kontak/sampel menu; aksi Setujui (Verify), Tolak (wajib alasan), Suspend, Aktifkan Kembali
@@ -86,9 +86,9 @@ Tiga tingkatan akses:
 - `UMKM_OWNER` — mengelola usaha, menu, dan konten miliknya sendiri; pendaftar baru berstatus `PENDING` (boleh isi profil & menu, tapi belum tampil publik dan fitur generate konten/auto-post terkunci sampai `VERIFIED`)
 - `SUPER_ADMIN` — verifikasi pendaftar, moderasi konten, pantau statistik
 
-Status verifikasi di tabel `businesses`: `verification_status` (`pending|verified|rejected|suspended`), `verified_at`, `verified_by`, `rejection_reason`, `is_directory_visible`. Jika `REJECTED`, dashboard pemilik menampilkan alasan + tombol "Perbaiki & Ajukan Ulang" (`POST /api/v1/admin/profile/resubmit` → kembali `pending`). Semua aksi admin tercatat di tabel `admin_audit_logs`.
+Status verifikasi di tabel `businesses`: `verification_status` (`pending|verified|rejected|suspended`), `verified_at`, `verified_by`, `rejection_reason`, `is_directory_visible`. Jika `REJECTED`, dashboard pemilik menampilkan alasan + tombol "Perbaiki & Ajukan Ulang" (`POST /api/v1/admin/profile/resubmit` → kembali `pending`). Semua aksi admin tercatat di tabel `admin_audit_logs` (`admin_id` = username platform admin, `actor`, `action`, `target_type`, `target_id`, `target_name`, `note`, `created_at`).
 
-Akun hasil seed (mode lokal): pemilik contoh `warung-bu-sri` / `demo123`; Super Admin username `admin` / `admin123` (dibuat idempoten oleh `EnsureSuperAdmin` di `service/auth.go`; ganti password sebelum dipakai publik).
+Akun hasil seed (mode lokal): pemilik contoh `warung-bu-sri` (verified) dan `kedai-kopi-pelangi` (pending, 2 menu berfoto) — keduanya `/ demo123`; Super Admin username `admin` / `admin123` (dibuat idempoten oleh `EnsureSuperAdmin` di `service/auth.go`; ganti password sebelum dipakai publik).
 
 ## Alur konten
 

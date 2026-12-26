@@ -120,10 +120,12 @@ Buka `http://localhost:5173` di lebar HP (390px).
 1. Login `/admin` dengan username `admin` / `admin123` → diarahkan ke Ringkasan platform: kartu total UMKM (pending/verified/rejected/suspended), total menu, konten bulan ini, audit log.
 2. Daftar UMKM baru di `/dashboard` (tombol "Belum punya akun? Daftar"): setelah submit muncul banner "Akun Anda sedang ditinjau Admin" + onboarding checklist langkah 1-4.
 3. Cek akses: akun pemilik yang membuka `/admin` atau `GET /api/v1/super/overview` ditolak (403 / kembali ke login); Super Admin yang membuka `/dashboard` diarahkan ke `/admin`.
-4. Di `/admin/umkm` filter "Menunggu verifikasi" → pendaftar baru muncul; klik Detail → profil, alamat, kontak, sampel menu. Setujui (Verify) → usaha langsung tampil di `/umkm` dan detail `/umkm/:slug`.
+4. Di `/admin/umkm` filter "Menunggu verifikasi" → pendaftar baru muncul; klik Tinjau → drawer berisi profil, alamat, kontak, logo, dan sampel menu berfoto. Setujui (Verify) → usaha langsung tampil di `/umkm` dan detail `/umkm/:slug`.
 5. Tolak dengan alasan → dashboard pemilik menampilkan alasan + tombol "Perbaiki & Ajukan Ulang" → status kembali `pending`.
 6. Suspend → usaha hilang dari `/umkm` dan `/umkm/:slug` (404); Aktifkan Kembali → muncul lagi.
 7. Selama `pending`, `POST /api/v1/admin/schedule` dan `POST /api/v1/admin/products/:id/ideas` balas 403 (fitur generate konten terkunci).
 8. `/admin/moderation` → tombol Hide from Directory menghilangkan konten dari `/`, `/umkm/:slug` (galeri promo) dan `/api/v1/public/feed`, tanpa menghapus data.
-9. Semua aksi di atas muncul di Audit log (`GET /api/v1/super/audit-logs`): verify_umkm, reject_umkm, suspend_umkm, hide_post, resubmit_umkm.
+9. Semua aksi di atas muncul di Audit log (`GET /api/v1/super/audit-logs`): verify_umkm, reject_umkm, suspend_umkm, hide_post, resubmit_umkm — lengkap dengan `admin_id` (username admin).
 10. UX dashboard: spinner saat proses, toast sukses/gagal, modal konfirmasi saat hapus menu / arsip konten, tanpa overflow horizontal di lebar 390px.
+11. Seed: `warung-bu-sri` (VERIFIED) dan `kedai-kopi-pelangi` (PENDING, 2 menu berfoto) — keduanya `/ demo123`; akun platform `admin` / `admin123`.
+12. Banner PENDING menampilkan progres persiapan ("x dari 4 langkah selesai"); langkah 2 checklist butuh 3 menu **berfoto** (`menus_with_photo`).

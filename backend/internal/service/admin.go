@@ -17,6 +17,7 @@ import (
 type Overview struct {
 	TotalMenus     int                   `json:"total_menus"`
 	AvailableMenus int                   `json:"available_menus"`
+	MenusWithPhoto int                   `json:"menus_with_photo"`
 	DraftCount     int                   `json:"draft_count"`
 	TodaySchedule  int                   `json:"today_schedule"`
 	PostedCount    int                   `json:"posted_count"`
@@ -31,6 +32,8 @@ func (s *Service) Overview(businessID int64) (Overview, error) {
 	out := Overview{Accounts: []models.SocialAccount{}, Driver: s.Cfg.SocialDriver}
 	_ = s.Store.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(available), 0) FROM products WHERE business_id = ?`,
 		businessID).Scan(&out.TotalMenus, &out.AvailableMenus)
+	_ = s.Store.DB.QueryRow(`SELECT COUNT(*) FROM products WHERE business_id = ? AND photo_path != ''`,
+		businessID).Scan(&out.MenusWithPhoto)
 	_ = s.Store.DB.QueryRow(`SELECT COUNT(*) FROM content_posts WHERE business_id = ? AND status = ?`,
 		businessID, models.StatusDraft).Scan(&out.DraftCount)
 	_ = s.Store.DB.QueryRow(`SELECT COUNT(*) FROM content_posts WHERE business_id = ? AND status = ?`,

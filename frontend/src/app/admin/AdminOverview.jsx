@@ -12,6 +12,7 @@ const CARDS = [
   { key: 'total_menus', label: 'Total menu' },
   { key: 'posts_this_month', label: 'Konten dibuat bulan ini' },
   { key: 'posted_this_month', label: 'Konten tayang bulan ini' },
+  { key: 'posted_total', label: 'Total konten POSTED' },
 ]
 
 function AdminOverview() {

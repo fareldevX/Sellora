@@ -26,6 +26,7 @@ const (
 
 type AdminAuditLog struct {
 	ID         int64  `json:"id"`
+	AdminID    string `json:"admin_id"`
 	Actor      string `json:"actor"`
 	Action     string `json:"action"`
 	TargetType string `json:"target_type"`

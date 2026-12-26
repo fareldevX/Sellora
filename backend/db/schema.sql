@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS platform_admins (
 -- Jejak aksi Super Admin (verifikasi, tolak, suspend, moderasi konten).
 CREATE TABLE IF NOT EXISTS admin_audit_logs (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  admin_id    TEXT NOT NULL DEFAULT '',
   actor       TEXT NOT NULL DEFAULT '',
   action      TEXT NOT NULL,
   target_type TEXT NOT NULL DEFAULT '',
