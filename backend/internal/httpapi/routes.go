@@ -33,6 +33,8 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 				code = fiber.StatusBadRequest
 			case errors.Is(err, service.ErrForbidden):
 				code = fiber.StatusForbidden
+			case errors.Is(err, service.ErrQuota):
+				code = fiber.StatusTooManyRequests
 			}
 			return c.Status(code).JSON(fiber.Map{
 				"error":   httpErrorMessage(code),

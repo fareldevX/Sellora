@@ -65,11 +65,11 @@ Publik (tanpa login):
 
 Dashboard UMKM (role `UMKM_OWNER`, token disimpan di `localStorage`):
 
-- `/dashboard` — banner status verifikasi (pending / rejected + alasan / suspended), onboarding checklist, ringkasan: total menu, draft menunggu review, jadwal hari ini, status koneksi medsos
+- `/dashboard` — banner status verifikasi (pending / rejected + alasan / suspended), onboarding checklist, ringkasan: total menu, draft menunggu review, jadwal hari ini, status koneksi medsos, sisa kuota generate AI bulan ini
 - `/dashboard/profile` — nama usaha, kategori, area, tone of voice, brand color, logo, slug, toggle tampil di direktori
 - `/dashboard/menus` — CRUD menu: nama, harga, deskripsi, foto asli, status tersedia/habis, tombol "Generate Ide dari Menu Ini"
 - `/dashboard/calendar` — kalender 7 hari + filter status, edit hook/caption/jam, regenerate 1 slot, aksi approve/schedule/publish/reject
-- `/dashboard/posters` — preview + render ulang poster (ganti template, badge, teks utama)
+- `/dashboard/posters` — studio poster (uji cepat): pilih menu → edit headline/sub-headline/badge → pilih template (Minimal Clean 1:1, Bold Promo 4:5, Warm Culinary 4:5) → Render Poster → unduh PNG atau simpan ke jadwal; plus editor render ulang untuk post yang sudah ada
 - `/dashboard/accounts` — akun IG/FB mode mock/dry-run + status token
 
 Panel Super Admin (role `SUPER_ADMIN`, semua route `/admin/*` dan API `/api/v1/super/*` menolak role lain dengan 403). `/admin/umkm` pakai drawer tinjau (profil, alamat, kontak, logo, contoh menu + foto) berisi tombol Setujui / Tolak (alasan wajib) / Suspend-Aktifkan:
@@ -127,7 +127,9 @@ Admin UMKM (role `UMKM_OWNER`, header `Authorization: Bearer <token>`):
 - `POST /api/v1/admin/products/:id/ideas` — buat 1 draf dari menu
 - `POST /api/v1/admin/products/import` — body `{"csv":"nama,harga,deskripsi\n..."}`
 - `POST /api/v1/admin/ocr/menu` — multipart `file`, mock OCR (`source: "mock"`)
-- `POST /api/v1/admin/schedule` — body `{"days":7,"platform":"instagram"}` → kalender + poster
+- `POST /api/v1/admin/schedule` — body `{"days":7,"platform":"instagram","template_code"}` → kalender + poster (1 panggilan LLM = 1 kuota)
+- `POST /api/v1/admin/posters/preview` — body `{"product_id","template_code","badge","headline","subheadline"}` → `{url, path}` poster uji coba (tidak menyimpan post)
+- `POST /api/v1/admin/posts` — simpan poster studio sebagai draf di jadwal (`product_id`, `template_code`, `badge_text`, `hook`, `subheadline`, `caption`, `post_time`)
 - `GET /api/v1/admin/posts?status=`, `GET /api/v1/admin/posts/:id`, `GET /api/v1/admin/posts/:id/logs`
 - `PUT /api/v1/admin/posts/:id` — edit hook/caption/hashtags/jam/teks poster/`show_on_directory`
 - `POST /api/v1/admin/posts/:id/approve|schedule|publish|reject|regenerate|render`
@@ -154,7 +156,8 @@ Semua perpindahan status konten tercatat di `approval_logs`; aksi admin di `admi
 - `HOST`, `PORT`, `CORS_ORIGINS`, `PUBLIC_BASE_URL`
 - `DATA_DIR`, `DB_PATH` — folder data runtime dan berkas SQLite
 - `QUEUE_POLL_SECONDS` — interval polling worker
-- `LLM_PROVIDER` (`mock`), `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`
+- `AI_MODE` (`mock` | `live`), `AI_MONTHLY_QUOTA` (default 30 generate/UMKM/bulan)
+- `LLM_PROVIDER` (`mock` | `gemini` | `openai` | `openrouter`), `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` — `AI_MODE=live` + key terisi = panggil LLM asli (structured output JSON + validasi + retry 3x); key kosong / mode `mock` = otomatis fallback ke mock
 - `MEDIA_PROVIDER` (`mock`), `SOCIAL_DRIVER` (`dry-run`), `AUTO_POST_DRY_RUN`
 - `META_*`, `IG_ACCESS_TOKEN`, `FB_PAGE_ACCESS_TOKEN`, `FB_PAGE_ID` — disiapkan untuk fase integrasi Meta
 
@@ -177,8 +180,8 @@ Tailwind v4 lewat plugin Vite (`@tailwindcss/vite`), tanpa `tailwind.config.js`.
 
 ## Bagian yang masih mock
 
-- LLM (`LLM_PROVIDER=mock`): caption memakai template rotasi, belum panggil API asli
-- Poster: teks overlay hanya di template (badge, nama toko, teks utama, hashtag); posisi teks belum bisa di-drag manual
+- LLM: `AI_MODE=mock` (atau `LLM_API_KEY` kosong) memakai template rotasi lokal; `AI_MODE=live` + key = panggil Gemini/OpenAI/OpenRouter dengan structured output JSON (validasi + retry 3x). Kuota bulanan per UMKM dicatat di `ai_usage_logs` (`AI_MONTHLY_QUOTA`, default 30), habis → HTTP 429
+- Poster: teks overlay di 3 template (Minimal Clean 1:1, Bold Promo 4:5, Warm Culinary 4:5); posisi teks belum bisa di-drag manual
 - OCR menu: mock, belum LLM vision
 - Publisher: dry-run, `remote_post_id` = `dryrun-<id>`, belum panggil Meta Graph API
 - WhatsApp approval bot: endpoint ada tapi ditunda sesuai fokus Dashboard Admin

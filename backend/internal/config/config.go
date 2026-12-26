@@ -18,10 +18,12 @@ type Config struct {
 	DataDir       string
 	DBPath        string
 	QueuePoll     int
+	AIMode        string // mock | live
 	LLMProvider   string
 	LLMAPIKey     string
 	LLMModel      string
 	LLMBaseURL    string
+	AIQuota       int // batas generate AI per UMKM per bulan
 	MediaProvider string
 	SocialDriver  string
 	DryRun        bool
@@ -40,6 +42,8 @@ func Load() Config {
 		DataDir:       dataDir,
 		DBPath:        env("DB_PATH", filepath.Join(dataDir, "sellora.db")),
 		QueuePoll:     intEnv("QUEUE_POLL_SECONDS", 5),
+		AIMode:        strings.ToLower(env("AI_MODE", "mock")),
+		AIQuota:       intEnv("AI_MONTHLY_QUOTA", 30),
 		LLMProvider:   env("LLM_PROVIDER", "mock"),
 		LLMAPIKey:     os.Getenv("LLM_API_KEY"),
 		LLMModel:      env("LLM_MODEL", ""),

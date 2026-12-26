@@ -44,7 +44,7 @@ func New(cfg config.Config, st *store.Store, logger *log.Logger) *Service {
 	return &Service{
 		Cfg:       cfg,
 		Store:     st,
-		AI:        ai.New(cfg.LLMProvider, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMBaseURL),
+		AI:        ai.New(cfg.AIMode, cfg.LLMProvider, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMBaseURL),
 		Renderer:  render.New(cfg.MediaProvider),
 		Publisher: social.New(cfg.SocialDriver, logger),
 		Logger:    logger,
@@ -341,27 +341,42 @@ func (s *Service) GenerateSchedule(businessID int64, days int, platform, templat
 		return nil, err
 	}
 
+	// 1 panggilan LLM = 1 kuota, berapa pun jumlah slot yang dihasilkan.
+	if err := s.checkAIQuota(businessID, 1); err != nil {
+		return nil, err
+	}
+
 	ctx := context.Background()
 	out := []models.Post{}
 	start := time.Now().AddDate(0, 0, 1)
 
-	for i := 0; i < days; i++ {
+	// Satu panggilan LLM untuk seluruh rentang (structured output: array day_offset 0..6).
+	drafts, err := s.AI.Plan(ctx, ai.Request{
+		BusinessName: business.Name,
+		Category:     business.Category,
+		City:         business.City,
+		Tone:         business.Tone,
+		Unique:       business.Description,
+		Products:     productRefs(products),
+		StartDate:    start,
+		Days:         days,
+	})
+	if err != nil {
+		s.logAIUsage(businessID, "schedule", false, err.Error())
+		return nil, err
+	}
+
+	byID := map[int64]models.Product{}
+	for _, p := range products {
+		byID[p.ID] = p
+	}
+
+	for i, draft := range drafts {
 		day := start.AddDate(0, 0, i)
 		dayIndex := i + 1
-		product := products[i%len(products)]
-
-		draft, err := s.AI.Generate(ctx, ai.Request{
-			BusinessName: business.Name,
-			Category:     business.Category,
-			City:         business.City,
-			Tone:         business.Tone,
-			ProductName:  product.Name,
-			Price:        product.Price,
-			Day:          day,
-			DayIndex:     dayIndex,
-		})
-		if err != nil {
-			return nil, err
+		product, ok := byID[draft.RecommendedProductID]
+		if !ok {
+			product = products[i%len(products)]
 		}
 
 		slot := slotTime(draft.PostTime)
@@ -371,10 +386,10 @@ func (s *Service) GenerateSchedule(businessID int64, days int, platform, templat
 		ts := now()
 		res, err := s.Store.DB.Exec(`INSERT INTO content_posts
 			(business_id, product_id, template_id, platform, hook, caption, hashtags, local_moment,
-			 day_index, post_time, content_type, visual_text, scheduled_at, status, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			 day_index, post_time, content_type, visual_text, badge_text, scheduled_at, status, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			businessID, product.ID, tpl.ID, platform, draft.Hook, draft.Caption, draft.Hashtags, draft.LocalMoment,
-			dayIndex, draft.PostTime, draft.ContentType, draft.VisualText, planned, models.StatusDraft, ts, ts)
+			dayIndex, draft.PostTime, draft.ContentType, draft.SubHeadline, draft.BadgeText, planned, models.StatusDraft, ts, ts)
 		if err != nil {
 			return nil, err
 		}
@@ -391,10 +406,9 @@ func (s *Service) GenerateSchedule(businessID int64, days int, platform, templat
 		if err := s.updatePoster(postID, posterRel); err != nil {
 			return nil, err
 		}
-		if err := s.addLog(postID, "ai", "", models.StatusDraft, "draf dibuat AI"); err != nil {
+		if err := s.addLog(postID, "ai", "", models.StatusDraft, "draf dibuat AI ("+s.AI.Mode()+")"); err != nil {
 			return nil, err
 		}
-
 		fresh, err := s.GetPost(postID)
 		if err != nil {
 			return nil, err
@@ -402,6 +416,7 @@ func (s *Service) GenerateSchedule(businessID int64, days int, platform, templat
 		out = append(out, fresh)
 	}
 
+	s.logAIUsage(businessID, "schedule", true, fmt.Sprintf("%d slot", len(drafts)))
 	return out, nil
 }
 
@@ -418,17 +433,34 @@ func (s *Service) renderPoster(ctx context.Context, post models.Post, tpl models
 			photoFile = filepath.Join(s.Cfg.DataDir, filepath.FromSlash(product.PhotoPath))
 		}
 	}
+	price := ""
+	badge := post.BadgeText
+	if badge == "" {
+		badge = post.ContentType
+	}
+	if post.ProductID != nil {
+		if product, err := s.GetProduct(*post.ProductID); err == nil {
+			price = rupiahText(product.Price)
+		}
+	}
+	// Harga sudah disebut di hook/sub-headline -> jangan gambar dua kali.
+	if strings.Contains(post.Hook+post.VisualText, "Rp") {
+		price = ""
+	}
 	rel := fmt.Sprintf("posters/post-%d.png", post.ID)
-	// Harga sudah ada di VisualText; jangan digambar dua kali.
 	err = s.Renderer.Render(ctx, render.Request{
+		TemplateCode: tpl.Code,
 		Layout:       tpl.Layout,
 		BusinessName: business.Name,
-		Badge:        post.ContentType,
-		Headline:     post.VisualText,
+		Badge:        badge,
+		Headline:     post.Hook,
+		SubHeadline:  post.VisualText,
+		Price:        price,
 		Hashtags:     post.Hashtags,
 		PhotoFile:    photoFile,
 		BgColor:      tpl.BgColor,
 		TextColor:    tpl.TextColor,
+		BrandColor:   business.BrandColor,
 	}, filepath.Join(s.Cfg.DataDir, filepath.FromSlash(rel)))
 	if err != nil {
 		return "", err
@@ -446,13 +478,15 @@ func slotTime(value string) time.Time {
 }
 
 func (s *Service) updatePoster(postID int64, rel string) error {
-	_, err := s.Store.DB.Exec(`UPDATE content_posts SET poster_path = ?, updated_at = ? WHERE id = ?`, rel, now(), postID)
+	_, err := s.Store.DB.Exec(`UPDATE content_posts SET poster_path = ?, rendered_poster_url = ?, updated_at = ? WHERE id = ?`,
+		rel, s.mediaURL(rel), now(), postID)
 	return err
 }
 
 const postColumns = `id, business_id, product_id, template_id, platform, hook, caption, hashtags, local_moment,
 	day_index, post_time, content_type, visual_text,
-	scheduled_at, status, poster_path, remote_post_id, error_message, show_on_directory, hidden_from_directory, created_at, updated_at`
+	scheduled_at, status, poster_path, rendered_poster_url, badge_text, remote_post_id, error_message,
+	show_on_directory, hidden_from_directory, created_at, updated_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -462,7 +496,7 @@ func (s *Service) scanPost(row scanner) (models.Post, error) {
 	var show, hidden int
 	err := row.Scan(&p.ID, &p.BusinessID, &productID, &templateID, &p.Platform, &p.Hook, &p.Caption,
 		&p.Hashtags, &p.LocalMoment, &p.DayIndex, &p.PostTime, &p.ContentType, &p.VisualText,
-		&p.ScheduledAt, &p.Status, &p.PosterPath, &p.RemotePostID,
+		&p.ScheduledAt, &p.Status, &p.PosterPath, &p.RenderedPosterURL, &p.BadgeText, &p.RemotePostID,
 		&p.ErrorMessage, &show, &hidden, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		return models.Post{}, err

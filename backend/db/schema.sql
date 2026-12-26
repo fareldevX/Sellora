@@ -78,6 +78,8 @@ CREATE TABLE IF NOT EXISTS content_posts (
   status        TEXT NOT NULL DEFAULT 'draft'
                 CHECK (status IN ('draft', 'approved', 'scheduled', 'posted', 'failed', 'archived')),
   poster_path   TEXT NOT NULL DEFAULT '',
+  rendered_poster_url TEXT NOT NULL DEFAULT '',
+  badge_text    TEXT NOT NULL DEFAULT '',
   remote_post_id TEXT NOT NULL DEFAULT '',
   error_message TEXT NOT NULL DEFAULT '',
   show_on_directory INTEGER NOT NULL DEFAULT 0,
@@ -87,6 +89,18 @@ CREATE TABLE IF NOT EXISTS content_posts (
 );
 CREATE INDEX IF NOT EXISTS idx_posts_business ON content_posts(business_id);
 CREATE INDEX IF NOT EXISTS idx_posts_due ON content_posts(status, scheduled_at);
+
+-- Kuota & log pemakaian AI per UMKM (batas bulanan dihitung dari sini).
+CREATE TABLE IF NOT EXISTS ai_usage_logs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  action      TEXT NOT NULL DEFAULT '',
+  mode        TEXT NOT NULL DEFAULT 'mock',
+  ok          INTEGER NOT NULL DEFAULT 1,
+  note        TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_business ON ai_usage_logs(business_id, created_at);
 
 CREATE TABLE IF NOT EXISTS approval_logs (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,

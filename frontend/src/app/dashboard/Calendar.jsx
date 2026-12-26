@@ -8,6 +8,7 @@ const FILTERS = ['all', 'draft', 'approved', 'scheduled', 'posted', 'failed', 'a
 
 function Calendar() {
   const [posts, setPosts] = useState([])
+  const [quota, setQuota] = useState(null)
   const [filter, setFilter] = useState('all')
   const [editing, setEditing] = useState(null)
   const [preview, setPreview] = useState(null)
@@ -19,8 +20,12 @@ function Calendar() {
 
   useEffect(() => {
     let alive = true
-    load()
-      .then((items) => alive && setPosts(items))
+    Promise.all([load(), api('/api/v1/admin/overview')])
+      .then(([items, overview]) => {
+        if (!alive) return
+        setPosts(items)
+        setQuota(overview)
+      })
       .catch((err) => alive && setNote(err.message))
     return () => {
       alive = false
@@ -33,6 +38,9 @@ function Calendar() {
     try {
       await task()
       setPosts(await load())
+      api('/api/v1/admin/overview')
+        .then(setQuota)
+        .catch(() => {})
       toast(`${label} berhasil`, 'success')
       return true
     } catch (err) {
@@ -106,6 +114,11 @@ function Calendar() {
         <p className="text-xs text-slate-500">
           {ordered.length} konten ditampilkan. Validasi: caption wajib, jam HH:MM, minimal 1 gambar.
         </p>
+        {quota && (
+          <p className="text-xs font-semibold text-violet-700">
+            Sisa kuota AI: {quota.ai_left} dari {quota.ai_quota} generate bulan ini (mode {quota.ai_mode})
+          </p>
+        )}
 
         {ordered.length === 0 && <p className="text-sm text-slate-500">Belum ada konten untuk filter ini.</p>}
 
@@ -138,7 +151,7 @@ function Calendar() {
                   <input value={editing.hashtags ?? ''} onChange={(e) => setEditing({ ...editing, hashtags: e.target.value })} placeholder="#hashtag" className={input} />
                   <div className="grid gap-2 sm:grid-cols-2">
                     <input value={editing.post_time ?? ''} onChange={(e) => setEditing({ ...editing, post_time: e.target.value })} placeholder="11:30" className={input} />
-                    <input value={editing.visual_text ?? ''} onChange={(e) => setEditing({ ...editing, visual_text: e.target.value })} placeholder="Teks poster" className={input} />
+                    <input value={editing.visual_text ?? ''} onChange={(e) => setEditing({ ...editing, visual_text: e.target.value })} placeholder="Sub-headline poster" className={input} />
                   </div>
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={Boolean(editing.show_on_directory)} onChange={(e) => setEditing({ ...editing, show_on_directory: e.target.checked })} />
@@ -161,8 +174,8 @@ function Calendar() {
                     </button>
                   )}
                   {post.status !== 'posted' && post.status !== 'archived' && (
-                    <button disabled={busy} onClick={() => action(post, 'regenerate', 'Regenerate')} className={btnGhost}>
-                      Regenerate Caption
+                    <button disabled={busy} onClick={() => action(post, 'regenerate', 'Regenerate slot')} className={btnGhost}>
+                      Regenerate 1 Slot
                     </button>
                   )}
                   {post.status === 'draft' && (

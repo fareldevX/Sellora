@@ -38,6 +38,19 @@ function Overview() {
         ))}
       </div>
 
+      <Panel title={`Kuota AI bulan ini (mode: ${data.ai_mode ?? 'mock'})`}>
+        <p className="text-2xl font-bold text-slate-900">
+          {data.ai_left ?? 0} <span className="text-sm font-semibold text-slate-500">sisa dari {data.ai_quota ?? 30} generate</span>
+        </p>
+        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+          <div
+            className="h-full rounded-full bg-violet-600"
+            style={{ width: `${Math.min(100, ((data.ai_used ?? 0) / Math.max(1, data.ai_quota ?? 30)) * 100)}%` }}
+          />
+        </div>
+        <p className="text-xs text-slate-500">Terpakai {data.ai_used ?? 0} generate. Kuota reset tiap awal bulan.</p>
+      </Panel>
+
       <Panel title={`Koneksi media sosial (driver: ${data.social_driver})`}>
         {data.accounts.length === 0 ? (
           <p className="text-sm text-slate-500">

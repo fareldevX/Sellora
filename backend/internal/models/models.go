@@ -98,6 +98,8 @@ type Post struct {
 	Status       string `json:"status"`
 	PosterPath   string `json:"poster_path"`
 	PosterURL    string `json:"poster_url"`
+	RenderedPosterURL string `json:"rendered_poster_url"`
+	BadgeText    string `json:"badge_text"`
 	RemotePostID string `json:"remote_post_id"`
 	ErrorMessage string `json:"error_message"`
 	ShowOnDirectory bool `json:"show_on_directory"`

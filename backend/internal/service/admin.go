@@ -23,13 +23,18 @@ type Overview struct {
 	PostedCount    int                   `json:"posted_count"`
 	Accounts       []models.SocialAccount `json:"accounts"`
 	Driver         string                `json:"social_driver"`
+	AIUsed         int                   `json:"ai_used"`
+	AIQuota        int                   `json:"ai_quota"`
+	AILeft         int                   `json:"ai_left"`
+	AIMode         string                `json:"ai_mode"`
 }
 
 func (s *Service) Overview(businessID int64) (Overview, error) {
 	if _, err := s.GetBusiness(businessID); err != nil {
 		return Overview{}, err
 	}
-	out := Overview{Accounts: []models.SocialAccount{}, Driver: s.Cfg.SocialDriver}
+	out := Overview{Accounts: []models.SocialAccount{}, Driver: s.Cfg.SocialDriver, AIMode: s.AI.Mode()}
+	out.AIUsed, out.AIQuota, out.AILeft = s.AIQuotaInfo(businessID)
 	_ = s.Store.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(available), 0) FROM products WHERE business_id = ?`,
 		businessID).Scan(&out.TotalMenus, &out.AvailableMenus)
 	_ = s.Store.DB.QueryRow(`SELECT COUNT(*) FROM products WHERE business_id = ? AND photo_path != ''`,
@@ -114,6 +119,14 @@ func (s *Service) GenerateFromProduct(ctx context.Context, businessID, productID
 		businessID).Scan(&maxDay)
 	dayIndex := maxDay%7 + 1
 
+	if err := s.checkAIQuota(businessID, 1); err != nil {
+		return models.Post{}, err
+	}
+
+	products, err := s.ListProducts(businessID)
+	if err != nil {
+		return models.Post{}, err
+	}
 	jakarta := jakartaZone()
 	nowLocal := time.Now().In(jakarta)
 	slotDay := nowLocal.AddDate(0, 0, dayIndex)
@@ -123,12 +136,13 @@ func (s *Service) GenerateFromProduct(ctx context.Context, businessID, productID
 		Category:     business.Category,
 		City:         business.City,
 		Tone:         business.Tone,
-		ProductName:  product.Name,
-		Price:        product.Price,
+		Unique:       business.Description,
+		Products:     productRefs(products),
 		Day:          slotDay,
 		DayIndex:     dayIndex,
 	})
 	if err != nil {
+		s.logAIUsage(businessID, "ideas", false, err.Error())
 		return models.Post{}, err
 	}
 	slot, err := time.Parse("15:04", draft.PostTime)
@@ -140,10 +154,10 @@ func (s *Service) GenerateFromProduct(ctx context.Context, businessID, productID
 	ts := now()
 	res, err := s.Store.DB.Exec(`INSERT INTO content_posts
 		(business_id, product_id, template_id, platform, hook, caption, hashtags, local_moment, day_index,
-		 post_time, content_type, visual_text, scheduled_at, status, created_at, updated_at)
-		VALUES (?, ?, ?, 'instagram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 post_time, content_type, visual_text, badge_text, scheduled_at, status, created_at, updated_at)
+		VALUES (?, ?, ?, 'instagram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		businessID, productID, tpl.ID, draft.Hook, draft.Caption, draft.Hashtags, draft.LocalMoment, dayIndex,
-		draft.PostTime, draft.ContentType, draft.VisualText, scheduledAt, models.StatusDraft, ts, ts)
+		draft.PostTime, draft.ContentType, draft.SubHeadline, draft.BadgeText, scheduledAt, models.StatusDraft, ts, ts)
 	if err != nil {
 		return models.Post{}, err
 	}
@@ -162,6 +176,7 @@ func (s *Service) GenerateFromProduct(ctx context.Context, businessID, productID
 	if err := s.updatePoster(postID, rel); err != nil {
 		return models.Post{}, err
 	}
+	s.logAIUsage(businessID, "ideas", true, "ide dari menu: "+product.Name)
 	if err := s.addLog(postID, actorOr(actor), "", models.StatusDraft, "ide dari menu: "+product.Name); err != nil {
 		return models.Post{}, err
 	}
@@ -351,17 +366,27 @@ func (s *Service) RegeneratePost(ctx context.Context, postID int64, actor string
 		day = parsed.In(jakartaZone())
 	}
 
+	if err := s.checkAIQuota(post.BusinessID, 1); err != nil {
+		return models.Post{}, err
+	}
+	// Variasi ke-N dihitung dari riwayat regenerate post ini supaya hasil ulang beda.
+	variant := 0
+	_ = s.Store.DB.QueryRow(`SELECT COUNT(*) FROM ai_usage_logs
+		WHERE business_id = ? AND action = 'regenerate' AND ok = 1 AND note = ?`,
+		post.BusinessID, "slot #"+fmt.Sprint(postID)).Scan(&variant)
 	draft, err := s.AI.Generate(ctx, ai.Request{
 		BusinessName: business.Name,
 		Category:     business.Category,
 		City:         business.City,
 		Tone:         business.Tone,
-		ProductName:  product.Name,
-		Price:        product.Price,
+		Unique:       business.Description,
+		Products:     []ai.ProductRef{{ID: product.ID, Name: product.Name, Price: product.Price, Description: product.Description}},
 		Day:          day,
 		DayIndex:     post.DayIndex,
+		Variant:      variant + 1,
 	})
 	if err != nil {
+		s.logAIUsage(post.BusinessID, "regenerate", false, err.Error())
 		return models.Post{}, err
 	}
 
@@ -369,12 +394,15 @@ func (s *Service) RegeneratePost(ctx context.Context, postID int64, actor string
 	if slot == "" {
 		slot = draft.PostTime
 	}
+	productID := product.ID
 	_, err = s.Store.DB.Exec(`UPDATE content_posts SET hook = ?, caption = ?, hashtags = ?, content_type = ?,
-		visual_text = ?, post_time = ?, updated_at = ? WHERE id = ?`,
-		draft.Hook, draft.Caption, draft.Hashtags, draft.ContentType, draft.VisualText, slot, now(), postID)
+		visual_text = ?, badge_text = ?, product_id = ?, post_time = ?, updated_at = ? WHERE id = ?`,
+		draft.Hook, draft.Caption, draft.Hashtags, draft.ContentType, draft.SubHeadline, draft.BadgeText,
+		productID, slot, now(), postID)
 	if err != nil {
 		return models.Post{}, err
 	}
+	s.logAIUsage(post.BusinessID, "regenerate", true, "slot #"+fmt.Sprint(postID))
 
 	refreshed, err := s.GetPost(postID)
 	if err != nil {
@@ -474,7 +502,7 @@ func (s *Service) PublishNow(ctx context.Context, postID int64, actor string) (m
 }
 
 // RenderPoster mengubah template/badge poster lalu menggambar ulang.
-func (s *Service) RenderPoster(ctx context.Context, postID int64, templateCode, badge, headline string, actor string) (models.Post, error) {
+func (s *Service) RenderPoster(ctx context.Context, postID int64, templateCode, badge, headline, subheadline, actor string) (models.Post, error) {
 	post, err := s.GetPost(postID)
 	if err != nil {
 		return models.Post{}, err
@@ -487,18 +515,21 @@ func (s *Service) RenderPoster(ctx context.Context, postID int64, templateCode, 
 		return models.Post{}, err
 	}
 	if strings.TrimSpace(badge) != "" {
-		post.ContentType = strings.TrimSpace(badge)
+		post.BadgeText = strings.TrimSpace(badge)
 	}
 	if strings.TrimSpace(headline) != "" {
-		post.VisualText = strings.TrimSpace(headline)
+		post.Hook = strings.TrimSpace(headline)
+	}
+	if strings.TrimSpace(subheadline) != "" {
+		post.VisualText = strings.TrimSpace(subheadline)
 	}
 	rel, err := s.renderPoster(ctx, post, tpl)
 	if err != nil {
 		return models.Post{}, err
 	}
-	if _, err := s.Store.DB.Exec(`UPDATE content_posts SET content_type = ?, visual_text = ?, template_id = ?,
-		poster_path = ?, updated_at = ? WHERE id = ?`,
-		post.ContentType, post.VisualText, tpl.ID, rel, now(), postID); err != nil {
+	if _, err := s.Store.DB.Exec(`UPDATE content_posts SET hook = ?, visual_text = ?, badge_text = ?, template_id = ?,
+		poster_path = ?, rendered_poster_url = ?, updated_at = ? WHERE id = ?`,
+		post.Hook, post.VisualText, post.BadgeText, tpl.ID, rel, s.mediaURL(rel), now(), postID); err != nil {
 		return models.Post{}, err
 	}
 	if err := s.addLog(postID, actorOr(actor), post.Status, post.Status, "render ulang poster: "+tpl.Code); err != nil {

@@ -288,6 +288,48 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 		return c.JSON(fiber.Map{"data": updated})
 	})
 
+	// --- poster studio: uji cepat render poster dari foto menu ---
+	g.Post("/posters/preview", func(c *fiber.Ctx) error {
+		var in struct {
+			ProductID    int64  `json:"product_id"`
+			TemplateCode string `json:"template_code"`
+			Badge        string `json:"badge"`
+			Headline     string `json:"headline"`
+			SubHeadline  string `json:"subheadline"`
+		}
+		if err := c.BodyParser(&in); err != nil || in.ProductID == 0 {
+			return service.ErrInvalid
+		}
+		url, path, err := svc.PreviewPoster(c.Context(), businessID(c), in.ProductID, in.TemplateCode, in.Badge, in.Headline, in.SubHeadline)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": fiber.Map{"url": url, "path": path, "template_code": in.TemplateCode}})
+	})
+
+	g.Post("/posts", func(c *fiber.Ctx) error {
+		var in struct {
+			ProductID    int64  `json:"product_id"`
+			Platform     string `json:"platform"`
+			TemplateCode string `json:"template_code"`
+			ContentType  string `json:"content_type"`
+			Badge        string `json:"badge_text"`
+			Headline     string `json:"hook"`
+			SubHeadline  string `json:"subheadline"`
+			Caption      string `json:"caption"`
+			PostTime     string `json:"post_time"`
+		}
+		if err := c.BodyParser(&in); err != nil || in.ProductID == 0 {
+			return service.ErrInvalid
+		}
+		post, err := svc.CreateDraftPost(c.Context(), businessID(c), in.ProductID, in.Platform, in.TemplateCode,
+			in.ContentType, in.Badge, in.Headline, in.SubHeadline, in.Caption, in.PostTime, actor(c))
+		if err != nil {
+			return err
+		}
+		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": post})
+	})
+
 	g.Post("/posts/:id/render", func(c *fiber.Ctx) error {
 		post, err := ownPost(c, svc)
 		if err != nil {
@@ -297,9 +339,10 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 			TemplateCode string `json:"template_code"`
 			Badge        string `json:"badge"`
 			Headline     string `json:"headline"`
+			SubHeadline  string `json:"subheadline"`
 		}
 		_ = c.BodyParser(&in)
-		updated, err := svc.RenderPoster(c.Context(), post.ID, in.TemplateCode, in.Badge, in.Headline, actor(c))
+		updated, err := svc.RenderPoster(c.Context(), post.ID, in.TemplateCode, in.Badge, in.Headline, in.SubHeadline, actor(c))
 		if err != nil {
 			return err
 		}

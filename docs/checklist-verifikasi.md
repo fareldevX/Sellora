@@ -129,3 +129,14 @@ Buka `http://localhost:5173` di lebar HP (390px).
 10. UX dashboard: spinner saat proses, toast sukses/gagal, modal konfirmasi saat hapus menu / arsip konten, tanpa overflow horizontal di lebar 390px.
 11. Seed: `warung-bu-sri` (VERIFIED) dan `kedai-kopi-pelangi` (PENDING, 2 menu berfoto) — keduanya `/ demo123`; akun platform `admin` / `admin123`.
 12. Banner PENDING menampilkan progres persiapan ("x dari 4 langkah selesai"); langkah 2 checklist butuh 3 menu **berfoto** (`menus_with_photo`).
+
+## 9. AI asli, poster studio, kuota
+
+1. Mode mock (default): `.env` `AI_MODE=mock` → `POST /api/v1/admin/schedule {"days":7}` membalas 201, 7 draf dengan `content_type` bergilir PROMO/HIGHLIGHT/STORYTELLING/TIPS, `hook` <= 8 kata, `badge_text` + `visual_text` (sub-headline) terisi, poster PNG ter-render; `ai_used` naik 1.
+2. Mode live: isi `LLM_API_KEY` (Gemini: `LLM_PROVIDER=gemini`, default base `https://generativelanguage.googleapis.com/v1beta/openai`; atau `openrouter`), `AI_MODE=live` → `overview.ai_mode = live`. Respons LLM rusak/ bukan JSON → retry sampai 3x (pesan koreksi dikirim), tetap gagal → error jelas + tercatat `ai_usage_logs.ok = 0`.
+3. Regenerate 1 slot: `POST /api/v1/admin/posts/:id/regenerate` → hanya post itu berubah (jenis konten/teks beda), post lain tidak tersentuh, kuota +1.
+4. Kuota habis: jalankan API dengan `AI_MONTHLY_QUOTA=5` setelah 5 generate → `schedule`/`ideas`/`regenerate` balas 429 `kuota generate AI habis`.
+5. `/dashboard` menampilkan kartu "Kuota AI bulan ini (mode ...)" (sisa/terpakai), `/dashboard/calendar` menampilkan baris "Sisa kuota AI: x dari y generate bulan ini (mode ...)".
+6. `/dashboard/posters` (studio): pilih menu → pilih template (Minimal Clean / Bold Promo / Warm Culinary) → Render Poster → preview PNG tampil (1080x1080 / 1080x1350), tombol "Buka / unduh PNG" jalan, "Simpan ke jadwal konten" membuat draf baru dengan `template_id` + `rendered_poster_url`.
+7. Cek visual poster: badge, headline (word-wrap, tidak terpotong), sub-headline, harga tidak muncul dua kali, pita nama toko warna `brand_color`.
+8. Tanpa overflow horizontal di lebar 390px untuk `/dashboard`, `/dashboard/calendar`, `/dashboard/posters`.
