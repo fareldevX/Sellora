@@ -10,6 +10,8 @@ erDiagram
   products   ||--o{ content_posts : dipakai
   content_templates ||--o{ content_posts : dipakai
   content_posts ||--o{ approval_logs : dicatat
+  businesses ||--o{ admin_audit_logs : "target aksi admin"
+  sessions }o--|| businesses : "pemilik (nullable untuk SUPER_ADMIN)"
 
   businesses {
     INTEGER id PK
@@ -19,6 +21,13 @@ erDiagram
     TEXT description
     TEXT tone
     TEXT whatsapp
+    TEXT address
+    TEXT open_hours
+    INTEGER is_directory_visible
+    TEXT verification_status
+    TEXT verified_at
+    TEXT verified_by
+    TEXT rejection_reason
     TEXT created_at
     TEXT updated_at
   }
@@ -54,6 +63,25 @@ erDiagram
     TEXT poster_path
     TEXT remote_post_id
     TEXT error_message
+    INTEGER show_on_directory
+    INTEGER hidden_from_directory
+  }
+  sessions {
+    TEXT token PK
+    INTEGER business_id FK
+    TEXT role
+    TEXT actor_name
+    TEXT created_at
+  }
+  admin_audit_logs {
+    INTEGER id PK
+    TEXT actor
+    TEXT action
+    TEXT target_type
+    INTEGER target_id
+    TEXT target_name
+    TEXT note
+    TEXT created_at
   }
   social_accounts {
     INTEGER id PK

@@ -25,6 +25,7 @@ import (
 var (
 	ErrNotFound = errors.New("data tidak ditemukan")
 	ErrInvalid  = errors.New("input tidak valid")
+	ErrForbidden = errors.New("akses ditolak")
 )
 
 type Service struct {
@@ -51,6 +52,9 @@ func New(cfg config.Config, st *store.Store, logger *log.Logger) *Service {
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
+
+// thisMonth dipakai hitungan statistik bulan berjalan (format YYYY-MM, zona Jakarta).
+func thisMonth() string { return time.Now().In(jakartaZone()).Format("2006-01") }
 
 func (s *Service) mediaURL(rel string) string {
 	if rel == "" {
@@ -81,8 +85,8 @@ func (s *Service) CreateBusiness(in models.Business) (models.Business, error) {
 	show := 1
 	res, err := s.Store.DB.Exec(`INSERT INTO businesses
 		(name, category, city, description, address, open_hours, tone, whatsapp, slug, brand_color, logo_path,
-		show_on_directory, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		is_directory_visible, verification_status, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
 		in.Name, in.Category, in.City, in.Description, in.Address, in.OpenHours, in.Tone, in.WhatsApp, slug,
 		in.BrandColor, in.LogoPath, show, ts, ts)
 	if err != nil {
@@ -93,17 +97,19 @@ func (s *Service) CreateBusiness(in models.Business) (models.Business, error) {
 }
 
 const businessColumns = `id, name, category, city, description, tone, whatsapp, slug, address, open_hours,
-	brand_color, logo_path, show_on_directory, created_at, updated_at`
+	brand_color, logo_path, is_directory_visible, verification_status, verified_at, verified_by, rejection_reason,
+	created_at, updated_at`
 
 func (s *Service) scanBusiness(row scanner) (models.Business, error) {
 	var b models.Business
 	var show int
 	err := row.Scan(&b.ID, &b.Name, &b.Category, &b.City, &b.Description, &b.Tone, &b.WhatsApp,
-		&b.Slug, &b.Address, &b.OpenHours, &b.BrandColor, &b.LogoPath, &show, &b.CreatedAt, &b.UpdatedAt)
+		&b.Slug, &b.Address, &b.OpenHours, &b.BrandColor, &b.LogoPath, &show, &b.VerificationStatus,
+		&b.VerifiedAt, &b.VerifiedBy, &b.RejectionReason, &b.CreatedAt, &b.UpdatedAt)
 	if err != nil {
 		return models.Business{}, err
 	}
-	b.ShowOnDirectory = show != 0
+	b.IsDirectoryVisible = show != 0
 	b.LogoURL = s.mediaURL(b.LogoPath)
 	return b, nil
 }
@@ -310,6 +316,9 @@ func randomName() string {
 // ---------- posts ----------
 
 func (s *Service) GenerateSchedule(businessID int64, days int, platform, templateCode string) ([]models.Post, error) {
+	if err := s.requireVerified(businessID); err != nil {
+		return nil, err
+	}
 	if days < 1 || days > 31 {
 		return nil, fmt.Errorf("%w: days harus 1-31", ErrInvalid)
 	}
@@ -443,18 +452,18 @@ func (s *Service) updatePoster(postID int64, rel string) error {
 
 const postColumns = `id, business_id, product_id, template_id, platform, hook, caption, hashtags, local_moment,
 	day_index, post_time, content_type, visual_text,
-	scheduled_at, status, poster_path, remote_post_id, error_message, show_on_directory, created_at, updated_at`
+	scheduled_at, status, poster_path, remote_post_id, error_message, show_on_directory, hidden_from_directory, created_at, updated_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func (s *Service) scanPost(row scanner) (models.Post, error) {
 	var p models.Post
 	var productID, templateID sql.NullInt64
-	var show int
+	var show, hidden int
 	err := row.Scan(&p.ID, &p.BusinessID, &productID, &templateID, &p.Platform, &p.Hook, &p.Caption,
 		&p.Hashtags, &p.LocalMoment, &p.DayIndex, &p.PostTime, &p.ContentType, &p.VisualText,
 		&p.ScheduledAt, &p.Status, &p.PosterPath, &p.RemotePostID,
-		&p.ErrorMessage, &show, &p.CreatedAt, &p.UpdatedAt)
+		&p.ErrorMessage, &show, &hidden, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		return models.Post{}, err
 	}
@@ -467,6 +476,7 @@ func (s *Service) scanPost(row scanner) (models.Post, error) {
 		p.TemplateID = &v
 	}
 	p.ShowOnDirectory = show != 0
+	p.HiddenFromDirectory = hidden != 0
 	p.PosterURL = s.mediaURL(p.PosterPath)
 	return p, nil
 }
@@ -515,6 +525,9 @@ func (s *Service) Approve(postID int64, actor, note string) (models.Post, error)
 	if err != nil {
 		return models.Post{}, err
 	}
+	if err := s.requireVerified(post.BusinessID); err != nil {
+		return models.Post{}, err
+	}
 	if post.Status != models.StatusDraft {
 		return models.Post{}, fmt.Errorf("%w: hanya draf yang bisa di-approve (status: %s)", ErrInvalid, post.Status)
 	}
@@ -532,6 +545,13 @@ func (s *Service) Approve(postID int64, actor, note string) (models.Post, error)
 
 // SchedulePost: approved -> scheduled.
 func (s *Service) SchedulePost(postID int64, scheduledAt time.Time, actor, note string) (models.Post, error) {
+	locked, err := s.GetPost(postID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if err := s.requireVerified(locked.BusinessID); err != nil {
+		return models.Post{}, err
+	}
 	post, err := s.GetPost(postID)
 	if err != nil {
 		return models.Post{}, err

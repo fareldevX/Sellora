@@ -12,6 +12,17 @@ export function setToken(token) {
   else localStorage.removeItem(TOKEN_KEY)
 }
 
+const ROLE_KEY = 'sellora_role'
+
+export function getRole() {
+  return localStorage.getItem(ROLE_KEY) ?? ''
+}
+
+export function setRole(role) {
+  if (role) localStorage.setItem(ROLE_KEY, role)
+  else localStorage.removeItem(ROLE_KEY)
+}
+
 export async function api(path, options = {}) {
   const token = getToken()
   const res = await fetch(API + path, {

@@ -44,6 +44,14 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 		return c.JSON(fiber.Map{"data": business})
 	})
 
+	g.Post("/profile/resubmit", func(c *fiber.Ctx) error {
+		business, err := svc.ResubmitVerification(businessID(c), actor(c))
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": business})
+	})
+
 	// --- produk ---
 	g.Get("/products", func(c *fiber.Ctx) error {
 		items, err := svc.ListProducts(businessID(c))

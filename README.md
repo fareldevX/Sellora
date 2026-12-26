@@ -58,19 +58,37 @@ Saat database masih kosong, API otomatis mengisi seed demo: **Warung Bu Sri** (6
 Publik (tanpa login):
 
 - `/` — landing: hero + 2 tombol (Jelajahi UMKM / Daftar-Masuk UMKM), promo terbaru hari ini, kartu UMKM aktif dengan badge jumlah promo
-- `/umkm` — direktori dengan pencarian (nama usaha & nama menu), filter kategori + area; hanya usaha `show_on_directory`
+- `/umkm` — direktori dengan pencarian (nama usaha & nama menu), filter kategori + area; hanya usaha `verification_status = 'verified'` dan `is_directory_visible = 1`
 - `/umkm/:slug` — profil toko (logo, deskripsi, alamat, jam buka, tombol WhatsApp + medsos), katalog menu lengkap dengan tanda "Habis", galeri promo tayang; meta title/description/Open Graph diisi dinamis
 - `/toko/:slug` — alias lama, tetap diarahkan ke halaman detail yang sama
 - `GET /umkm/:slug` di backend (port 3000) — HTML kecil berisi meta Open Graph + redirect ke SPA, dipakai crawler WhatsApp/FB yang tidak menjalankan JS
 
-Dashboard (butuh login, token disimpan di `localStorage`):
+Dashboard UMKM (role `UMKM_OWNER`, token disimpan di `localStorage`):
 
-- `/dashboard` — ringkasan: total menu, draft menunggu review, jadwal hari ini, status koneksi medsos
+- `/dashboard` — banner status verifikasi (pending / rejected + alasan / suspended), onboarding checklist, ringkasan: total menu, draft menunggu review, jadwal hari ini, status koneksi medsos
 - `/dashboard/profile` — nama usaha, kategori, area, tone of voice, brand color, logo, slug, toggle tampil di direktori
 - `/dashboard/menus` — CRUD menu: nama, harga, deskripsi, foto asli, status tersedia/habis, tombol "Generate Ide dari Menu Ini"
 - `/dashboard/calendar` — kalender 7 hari + filter status, edit hook/caption/jam, regenerate 1 slot, aksi approve/schedule/publish/reject
 - `/dashboard/posters` — preview + render ulang poster (ganti template, badge, teks utama)
 - `/dashboard/accounts` — akun IG/FB mode mock/dry-run + status token
+
+Panel Super Admin (role `SUPER_ADMIN`, semua route `/admin/*` dan API `/api/v1/super/*` menolak role lain dengan 403):
+
+- `/admin` — ringkasan platform: total UMKM (pending, verified, rejected, suspended), total menu, konten dibuat/tayang bulan ini, 10 audit log terakhir
+- `/admin/umkm` — daftar pendaftar dengan filter status + pencarian; detail profil/alamat/kontak/sampel menu; aksi Setujui (Verify), Tolak (wajib alasan), Suspend, Aktifkan Kembali
+- `/admin/moderation` — postingan `POSTED` terbaru + tombol Hide from Directory
+
+## RBAC & verifikasi UMKM
+
+Tiga tingkatan akses:
+
+- `PUBLIC` — tanpa login, hanya melihat usaha `VERIFIED` + `is_directory_visible`
+- `UMKM_OWNER` — mengelola usaha, menu, dan konten miliknya sendiri; pendaftar baru berstatus `PENDING` (boleh isi profil & menu, tapi belum tampil publik dan fitur generate konten/auto-post terkunci sampai `VERIFIED`)
+- `SUPER_ADMIN` — verifikasi pendaftar, moderasi konten, pantau statistik
+
+Status verifikasi di tabel `businesses`: `verification_status` (`pending|verified|rejected|suspended`), `verified_at`, `verified_by`, `rejection_reason`, `is_directory_visible`. Jika `REJECTED`, dashboard pemilik menampilkan alasan + tombol "Perbaiki & Ajukan Ulang" (`POST /api/v1/admin/profile/resubmit` → kembali `pending`). Semua aksi admin tercatat di tabel `admin_audit_logs`.
+
+Akun hasil seed (mode lokal): pemilik contoh `warung-bu-sri` / `demo123`; Super Admin username `admin` / `admin123` (dibuat idempoten oleh `EnsureSuperAdmin` di `service/auth.go`; ganti password sebelum dipakai publik).
 
 ## Alur konten
 
@@ -81,7 +99,7 @@ draft ──approve──▶ approved ──schedule──▶ scheduled ──wo
 
 Validasi sebelum approve/schedule/publish: caption wajib, jam `HH:MM`, dan minimal 1 gambar (poster hasil render atau foto produk).
 
-Saat `posted` (atau `show_on_directory` aktif), konten muncul di direktori publik dan halaman toko.
+Saat `posted` (atau `show_on_directory` aktif) dan belum disembunyikan admin (`hidden_from_directory = 0`), konten muncul di direktori publik dan halaman toko.
 
 ## API
 
@@ -96,10 +114,12 @@ Publik:
 
 Auth:
 
-- `POST /api/v1/auth/login` — body `{"slug","password"}` → `{"token","business"}`
+- `POST /api/v1/auth/login` — body `{"slug","password"}` → `{"token","role","name","business"}` (`slug` berisi username untuk Super Admin)
+- `POST /api/v1/auth/register` — body `{"name","slug","password"}` → usaha baru `pending` + sesi `UMKM_OWNER`
+- `GET /api/v1/auth/me` — role + data usaha pemilik
 - `POST /api/v1/auth/logout`
 
-Admin (header `Authorization: Bearer <token>`):
+Admin UMKM (role `UMKM_OWNER`, header `Authorization: Bearer <token>`):
 
 - `GET /api/v1/admin/overview`
 - `GET|PUT /api/v1/admin/profile`
@@ -114,9 +134,20 @@ Admin (header `Authorization: Bearer <token>`):
 - `GET|POST /api/v1/admin/social-accounts`, `DELETE /api/v1/admin/social-accounts/:id`
 - `POST /api/v1/admin/uploads` — multipart `file`
 - `GET /umkm/:slug` (di luar `/api/v1`, port API) — HTML Open Graph + redirect ke halaman SPA
+- `POST /api/v1/admin/profile/resubmit` — ajukan ulang verifikasi setelah ditolak
 - `POST /api/v1/admin/whatsapp/notify` — stub ditunda
 
-Semua perpindahan status tercatat di `approval_logs`.
+Super Admin (role `SUPER_ADMIN`, prefix `/api/v1/super`):
+
+- `GET /api/v1/super/overview` — statistik platform
+- `GET /api/v1/super/businesses?status=&q=` — daftar UMKM + `menu_count`/`post_count`
+- `GET /api/v1/super/businesses/:id` — profil + produk + 6 post terbaru
+- `POST /api/v1/super/businesses/:id/verify|reject|suspend|activate` — body `{reason}`/`{note}`
+- `GET /api/v1/super/posts?limit=` — konten `POSTED` untuk moderasi
+- `POST /api/v1/super/posts/:id/hide` — sembunyikan dari direktori (`hidden_from_directory = 1`)
+- `GET /api/v1/super/audit-logs?limit=` — riwayat `admin_audit_logs`
+
+Semua perpindahan status konten tercatat di `approval_logs`; aksi admin di `admin_audit_logs`.
 
 ## Environment backend
 

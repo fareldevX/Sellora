@@ -32,7 +32,7 @@ type PublicFilter struct {
 }
 
 // promoVisibleSQL = syarat konten tampil di publik (tayang atau ditandai direktori).
-const promoVisibleSQL = `(cp.status = 'posted' OR cp.show_on_directory = 1)`
+const promoVisibleSQL = `cp.hidden_from_directory = 0 AND (cp.status = 'posted' OR cp.show_on_directory = 1)`
 
 // PublicBusinesses mengembalikan usaha yang tampil di direktori publik.
 // q mencari di nama usaha, kategori, area, dan nama menu.
@@ -41,7 +41,7 @@ func (s *Service) PublicBusinesses(f PublicFilter) ([]PublicCard, error) {
 		(SELECT COUNT(*) FROM content_posts cp WHERE cp.business_id = businesses.id AND ` + promoVisibleSQL + `) AS promo_count,
 		COALESCE(NULLIF(businesses.logo_path, ''), (SELECT p.photo_path FROM products p WHERE p.business_id = businesses.id
 			AND p.photo_path != '' ORDER BY p.id LIMIT 1), '') AS cover_path
-		FROM businesses WHERE show_on_directory = 1`
+		FROM businesses WHERE is_directory_visible = 1 AND verification_status = 'verified'`
 	args := []any{}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		like := "%" + strings.ToLower(q) + "%"
@@ -72,7 +72,8 @@ func (s *Service) PublicBusinesses(f PublicFilter) ([]PublicCard, error) {
 		var promo int
 		err := rows.Scan(&card.ID, &card.Name, &card.Category, &card.City, &card.Description, &card.Tone,
 			&card.WhatsApp, &card.Slug, &card.Address, &card.OpenHours, &card.BrandColor, &card.LogoPath,
-			&card.ShowOnDirectory, &card.CreatedAt, &card.UpdatedAt, &promo, &cover)
+			&card.IsDirectoryVisible, &card.VerificationStatus, &card.VerifiedAt, &card.VerifiedBy,
+			&card.RejectionReason, &card.CreatedAt, &card.UpdatedAt, &promo, &cover)
 		if err != nil {
 			return nil, err
 		}
@@ -105,7 +106,7 @@ func (p PublicBusiness) PosterOrLogoPath() string {
 func (s *Service) PublicFilters() (categories []string, cities []string, err error) {
 	read := func(col string) ([]string, error) {
 		rows, err := s.Store.DB.Query(`SELECT DISTINCT ` + col + ` FROM businesses
-			WHERE show_on_directory = 1 AND ` + col + ` != '' ORDER BY ` + col)
+			WHERE is_directory_visible = 1 AND verification_status = 'verified' AND ` + col + ` != '' ORDER BY ` + col)
 		if err != nil {
 			return nil, err
 		}
@@ -134,7 +135,7 @@ func (s *Service) PublicFilters() (categories []string, cities []string, err err
 // PublicBusinessBySlug mengembalikan profil publik + semua menu (flag tersedia) + promo tayang + akun medsos.
 func (s *Service) PublicBusinessBySlug(slug string) (PublicBusiness, error) {
 	business, err := s.scanBusiness(s.Store.DB.QueryRow(
-		`SELECT `+businessColumns+` FROM businesses WHERE slug = ? AND show_on_directory = 1`, slugify(slug)))
+		`SELECT `+businessColumns+` FROM businesses WHERE slug = ? AND is_directory_visible = 1 AND verification_status = 'verified'`, slugify(slug)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return PublicBusiness{}, ErrNotFound
 	}
@@ -192,8 +193,9 @@ func (s *Service) PublicFeed(limit int) ([]models.Post, error) {
 		limit = 12
 	}
 	rows, err := s.Store.DB.Query(`SELECT `+postColumns+` FROM content_posts cp
-		WHERE cp.status = ? OR cp.show_on_directory = 1
-		ORDER BY COALESCE(NULLIF(cp.scheduled_at, ''), cp.created_at) DESC LIMIT ?`, models.StatusPosted, limit)
+		WHERE cp.business_id IN (SELECT id FROM businesses WHERE is_directory_visible = 1 AND verification_status = 'verified')
+		AND `+promoVisibleSQL+`
+		ORDER BY COALESCE(NULLIF(cp.scheduled_at, ''), cp.created_at) DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}

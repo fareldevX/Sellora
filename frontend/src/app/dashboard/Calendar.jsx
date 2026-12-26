@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../lib/api.js'
-import { Note, Panel, StatusBadge } from './shared.jsx'
+import { toast } from '../../lib/toast.js'
+import { Confirm, Note, Panel, Spinner, StatusBadge } from './shared.jsx'
 import { btnDark, btnGhost, btnPrimary, input } from '../../lib/ui.js'
 
 const FILTERS = ['all', 'draft', 'approved', 'scheduled', 'posted', 'failed', 'archived']
@@ -12,6 +13,7 @@ function Calendar() {
   const [preview, setPreview] = useState(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [pendingArchive, setPendingArchive] = useState(null)
 
   const load = useCallback(() => api('/api/v1/admin/posts'), [])
 
@@ -31,10 +33,10 @@ function Calendar() {
     try {
       await task()
       setPosts(await load())
-      setNote(`${label} berhasil`)
+      toast(`${label} berhasil`, 'success')
       return true
     } catch (err) {
-      setNote(`${label} gagal: ${err.message}`)
+      toast(`${label} gagal: ${err.message}`, 'error')
       return false
     } finally {
       setBusy(false)
@@ -67,12 +69,18 @@ function Calendar() {
   const generate = () =>
     run('Buat jadwal 7 hari', () => api('/api/v1/admin/schedule', { method: 'POST', body: JSON.stringify({ days: 7 }) }))
 
+  const rejectPost = async (post) => {
+    await action(post, 'reject', 'Reject', { note: 'ditolak dari dashboard' })
+    setPendingArchive(null)
+  }
+
   const visible = filter === 'all' ? posts : posts.filter((post) => post.status === filter)
   const ordered = [...visible].sort((a, b) => (a.day_index || 99) - (b.day_index || 99) || a.id - b.id)
 
   return (
     <>
       <Note text={note} />
+      {busy && <Spinner label="Menghubungi AI / menyimpan…" />}
 
       <Panel
         title="Kalender konten 7 hari"
@@ -173,7 +181,7 @@ function Calendar() {
                     </button>
                   )}
                   {post.status !== 'posted' && post.status !== 'archived' && (
-                    <button disabled={busy} onClick={() => action(post, 'reject', 'Reject', { note: 'ditolak dari dashboard' })} className="rounded-lg border border-rose-300 px-3 py-1.5 text-sm font-semibold text-rose-700 disabled:opacity-50">
+                    <button disabled={busy} onClick={() => setPendingArchive(post)} className="rounded-lg border border-rose-300 px-3 py-1.5 text-sm font-semibold text-rose-700 disabled:opacity-50">
                       Reject/Archive
                     </button>
                   )}
@@ -200,6 +208,16 @@ function Calendar() {
           </p>
         </Panel>
       )}
+      <Confirm
+        open={Boolean(pendingArchive)}
+        title={`Arsipkan konten #${pendingArchive?.id ?? ''}?`}
+        message="Konten akan berstatus archived dan hilang dari direktori publik."
+        confirmLabel="Arsipkan"
+        danger
+        busy={busy}
+        onCancel={() => setPendingArchive(null)}
+        onConfirm={() => rejectPost(pendingArchive)}
+      />
     </>
   )
 }

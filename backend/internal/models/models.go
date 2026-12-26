@@ -10,6 +10,31 @@ const (
 	StatusArchived  = "archived"
 )
 
+// Status verifikasi usaha (RBAC: publik hanya lihat yang VERIFIED).
+const (
+	VerificationPending   = "pending"
+	VerificationVerified  = "verified"
+	VerificationRejected  = "rejected"
+	VerificationSuspended = "suspended"
+)
+
+// Role pengguna.
+const (
+	RoleOwner      = "UMKM_OWNER"
+	RoleSuperAdmin = "SUPER_ADMIN"
+)
+
+type AdminAuditLog struct {
+	ID         int64  `json:"id"`
+	Actor      string `json:"actor"`
+	Action     string `json:"action"`
+	TargetType string `json:"target_type"`
+	TargetID   int64  `json:"target_id"`
+	TargetName string `json:"target_name"`
+	Note       string `json:"note"`
+	CreatedAt  string `json:"created_at"`
+}
+
 type Business struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
@@ -24,7 +49,11 @@ type Business struct {
 	BrandColor  string `json:"brand_color"`
 	LogoPath    string `json:"logo_path"`
 	LogoURL     string `json:"logo_url"`
-	ShowOnDirectory bool `json:"show_on_directory"`
+	IsDirectoryVisible bool `json:"is_directory_visible"`
+	VerificationStatus string `json:"verification_status"`
+	VerifiedAt  string `json:"verified_at"`
+	VerifiedBy  string `json:"verified_by"`
+	RejectionReason string `json:"rejection_reason"`
 	CreatedAt   string `json:"created_at"`
 	UpdatedAt   string `json:"updated_at"`
 }
@@ -71,6 +100,7 @@ type Post struct {
 	RemotePostID string `json:"remote_post_id"`
 	ErrorMessage string `json:"error_message"`
 	ShowOnDirectory bool `json:"show_on_directory"`
+	HiddenFromDirectory bool `json:"hidden_from_directory"`
 	BusinessName string `json:"business_name"`
 	BusinessSlug string `json:"business_slug"`
 	CreatedAt    string `json:"created_at"`

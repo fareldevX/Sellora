@@ -87,6 +87,9 @@ func (s *Service) DeleteSocialAccount(id int64) error {
 
 // GenerateFromProduct membuat 1 draf konten (AI + poster) dari satu menu.
 func (s *Service) GenerateFromProduct(ctx context.Context, businessID, productID int64, actor string) (models.Post, error) {
+	if err := s.requireVerified(businessID); err != nil {
+		return models.Post{}, err
+	}
 	business, err := s.GetBusiness(businessID)
 	if err != nil {
 		return models.Post{}, err
@@ -195,12 +198,12 @@ func (s *Service) UpdateBusiness(id int64, in models.Business) (models.Business,
 		slug = slugify(in.Name)
 	}
 	show := 0
-	if in.ShowOnDirectory {
+	if in.IsDirectoryVisible {
 		show = 1
 	}
 	_, err = s.Store.DB.Exec(`UPDATE businesses SET name = ?, category = ?, city = ?, description = ?,
 		address = ?, open_hours = ?, tone = ?, whatsapp = ?, slug = ?, brand_color = ?, logo_path = ?,
-		show_on_directory = ?, updated_at = ? WHERE id = ?`,
+		is_directory_visible = ?, updated_at = ? WHERE id = ?`,
 		in.Name, in.Category, in.City, in.Description, in.Address, in.OpenHours, in.Tone, in.WhatsApp, slug,
 		in.BrandColor, in.LogoPath, show, now(), id)
 	if err != nil {
@@ -420,6 +423,13 @@ func (s *Service) RejectPost(postID int64, actor, note string) (models.Post, err
 
 // PublishNow mempublikasikan post sekarang juga (mock/dry-run lewat Publisher).
 func (s *Service) PublishNow(ctx context.Context, postID int64, actor string) (models.Post, error) {
+	locked, err := s.GetPost(postID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	if err := s.requireVerified(locked.BusinessID); err != nil {
+		return models.Post{}, err
+	}
 	post, err := s.GetPost(postID)
 	if err != nil {
 		return models.Post{}, err

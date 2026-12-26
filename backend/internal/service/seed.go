@@ -52,7 +52,7 @@ func (s *Service) EnsureDemoSeed(ctx context.Context) error {
 		WhatsApp:        "081234567890",
 		Slug:            "warung-bu-sri",
 		BrandColor:      "#4c1d95",
-		ShowOnDirectory: true,
+		IsDirectoryVisible: true,
 	})
 	if err != nil {
 		return err
@@ -63,10 +63,13 @@ func (s *Service) EnsureDemoSeed(ctx context.Context) error {
 	// CreateBusiness belum menulis slug/brand_color, jadi simpan ulang lewat UpdateBusiness.
 	business.Slug = "warung-bu-sri"
 	business.BrandColor = "#4c1d95"
-	business.ShowOnDirectory = true
+	business.IsDirectoryVisible = true
 	business.Address = "Jl. Gajah Mada No. 12, Kejambon, Tegal Timur"
 	business.OpenHours = "Setiap hari 08.00 - 21.00"
 	if _, err := s.UpdateBusiness(business.ID, business); err != nil {
+		return err
+	}
+	if _, err := s.SetVerification(business.ID, models.VerificationVerified, "seed", ""); err != nil {
 		return err
 	}
 	if _, err := s.AddSocialAccount(business.ID, models.SocialAccount{

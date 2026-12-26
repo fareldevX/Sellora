@@ -31,6 +31,8 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 				code = fiber.StatusNotFound
 			case errors.Is(err, service.ErrInvalid):
 				code = fiber.StatusBadRequest
+			case errors.Is(err, service.ErrForbidden):
+				code = fiber.StatusForbidden
 			}
 			return c.Status(code).JSON(fiber.Map{
 				"error":   httpErrorMessage(code),
@@ -160,11 +162,48 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 		if err := c.BodyParser(&in); err != nil {
 			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
 		}
-		token, business, err := svc.Login(in.Slug, in.Password)
+		session, business, err := svc.Login(in.Slug, in.Password)
 		if err != nil {
 			return fiber.NewError(fiber.StatusUnauthorized, err.Error())
 		}
-		return c.JSON(fiber.Map{"data": fiber.Map{"token": token, "business": business}})
+		return c.JSON(fiber.Map{"data": fiber.Map{
+			"token": session.Token, "role": session.Role, "name": session.Name, "business": business,
+		}})
+	})
+
+	// Pendaftaran UMKM baru: langsung PENDING + sesi pemilik.
+	api.Post("/auth/register", func(c *fiber.Ctx) error {
+		var in struct {
+			Name     string `json:"name"`
+			Slug     string `json:"slug"`
+			Password string `json:"password"`
+		}
+		if err := c.BodyParser(&in); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
+		}
+		session, business, err := svc.Register(in.Name, in.Slug, in.Password)
+		if err != nil {
+			return err
+		}
+		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": fiber.Map{
+			"token": session.Token, "role": session.Role, "name": session.Name, "business": business,
+		}})
+	})
+
+	api.Get("/auth/me", func(c *fiber.Ctx) error {
+		session, err := svc.SessionByToken(bearerToken(c.Get("Authorization")))
+		if err != nil {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "unauthorized", "message": err.Error()})
+		}
+		payload := fiber.Map{"role": session.Role, "name": session.Name}
+		if session.BusinessID > 0 {
+			business, err := svc.GetBusiness(session.BusinessID)
+			if err != nil {
+				return err
+			}
+			payload["business"] = business
+		}
+		return c.JSON(fiber.Map{"data": payload})
 	})
 
 	api.Post("/auth/logout", func(c *fiber.Ctx) error {
@@ -175,7 +214,8 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 		return c.JSON(fiber.Map{"data": fiber.Map{"ok": true}})
 	})
 
-	mountAdmin(api.Group("/admin", requireAuth(svc)), svc, cfg)
+	mountAdmin(api.Group("/admin", requireOwner(svc)), svc, cfg)
+	mountSuper(api.Group("/super", requireSuperAdmin(svc)), svc)
 
 	// --- WhatsApp approval (stub, ditunda) ---
 	api.Post("/whatsapp/webhook", func(c *fiber.Ctx) error {
@@ -196,9 +236,24 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 	return app
 }
 
-func requireAuth(svc *service.Service) fiber.Handler {
+// requireOwner memproteksi route /api/v1/admin/*: hanya UMKM_OWNER.
+// Token Super Admin ditolak 403 karena tidak punya business_id.
+func requireOwner(svc *service.Service) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		business, err := svc.BusinessByToken(bearerToken(c.Get("Authorization")))
+		session, err := svc.SessionByToken(bearerToken(c.Get("Authorization")))
+		if err != nil {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+				"error":   "unauthorized",
+				"message": err.Error(),
+			})
+		}
+		if session.Role != models.RoleOwner || session.BusinessID == 0 {
+			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+				"error":   "forbidden",
+				"message": "route ini khusus akun UMKM",
+			})
+		}
+		business, err := svc.GetBusiness(session.BusinessID)
 		if err != nil {
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 				"error":   "unauthorized",
@@ -207,6 +262,29 @@ func requireAuth(svc *service.Service) fiber.Handler {
 		}
 		c.Locals("businessID", business.ID)
 		c.Locals("business", business)
+		c.Locals("actor", session.Name)
+		return c.Next()
+	}
+}
+
+// requireSuperAdmin memproteksi route /api/v1/super/*: hanya SUPER_ADMIN.
+func requireSuperAdmin(svc *service.Service) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		session, err := svc.SessionByToken(bearerToken(c.Get("Authorization")))
+		if err != nil {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+				"error":   "unauthorized",
+				"message": err.Error(),
+			})
+		}
+		if session.Role != models.RoleSuperAdmin {
+			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+				"error":   "forbidden",
+				"message": "route ini khusus Super Admin",
+			})
+		}
+		c.Locals("role", session.Role)
+		c.Locals("actor", session.Name)
 		return c.Next()
 	}
 }
@@ -225,6 +303,9 @@ func businessID(c *fiber.Ctx) int64 {
 }
 
 func actor(c *fiber.Ctx) string {
+	if v, ok := c.Locals("actor").(string); ok && v != "" {
+		return v
+	}
 	business, _ := c.Locals("business").(models.Business)
 	if business.Name == "" {
 		return "admin"

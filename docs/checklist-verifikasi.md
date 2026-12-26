@@ -114,3 +114,16 @@ Buka `http://localhost:5173` di lebar HP (390px).
 1. Login dashboard, ubah harga menu atau matikan toggle "Tersedia": refresh `/umkm/warung-bu-sri` → harga baru tampil, menu habis muncul dengan label "Habis" di urutan bawah.
 2. Matikan "Tampil di Direktori Publik" di `/dashboard/profile`: `/umkm` jadi kosong dan `/umkm/warung-bu-sri` balas 404. Nyalakan lagi → toko muncul kembali.
 3. Approve → Schedule → Publish Now (Mock) satu draf di `/dashboard/calendar`: kartu promo baru langsung muncul di `/` (Promo terbaru) dan di galeri `/umkm/warung-bu-sri`.
+
+## 8. RBAC & Panel Super Admin
+
+1. Login `/admin` dengan username `admin` / `admin123` → diarahkan ke Ringkasan platform: kartu total UMKM (pending/verified/rejected/suspended), total menu, konten bulan ini, audit log.
+2. Daftar UMKM baru di `/dashboard` (tombol "Belum punya akun? Daftar"): setelah submit muncul banner "Akun Anda sedang ditinjau Admin" + onboarding checklist langkah 1-4.
+3. Cek akses: akun pemilik yang membuka `/admin` atau `GET /api/v1/super/overview` ditolak (403 / kembali ke login); Super Admin yang membuka `/dashboard` diarahkan ke `/admin`.
+4. Di `/admin/umkm` filter "Menunggu verifikasi" → pendaftar baru muncul; klik Detail → profil, alamat, kontak, sampel menu. Setujui (Verify) → usaha langsung tampil di `/umkm` dan detail `/umkm/:slug`.
+5. Tolak dengan alasan → dashboard pemilik menampilkan alasan + tombol "Perbaiki & Ajukan Ulang" → status kembali `pending`.
+6. Suspend → usaha hilang dari `/umkm` dan `/umkm/:slug` (404); Aktifkan Kembali → muncul lagi.
+7. Selama `pending`, `POST /api/v1/admin/schedule` dan `POST /api/v1/admin/products/:id/ideas` balas 403 (fitur generate konten terkunci).
+8. `/admin/moderation` → tombol Hide from Directory menghilangkan konten dari `/`, `/umkm/:slug` (galeri promo) dan `/api/v1/public/feed`, tanpa menghapus data.
+9. Semua aksi di atas muncul di Audit log (`GET /api/v1/super/audit-logs`): verify_umkm, reject_umkm, suspend_umkm, hide_post, resubmit_umkm.
+10. UX dashboard: spinner saat proses, toast sukses/gagal, modal konfirmasi saat hapus menu / arsip konten, tanpa overflow horizontal di lebar 390px.

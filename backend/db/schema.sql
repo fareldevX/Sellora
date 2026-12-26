@@ -14,7 +14,11 @@ CREATE TABLE IF NOT EXISTS businesses (
   open_hours  TEXT NOT NULL DEFAULT '',
   brand_color TEXT NOT NULL DEFAULT '#4c1d95',
   logo_path   TEXT NOT NULL DEFAULT '',
-  show_on_directory INTEGER NOT NULL DEFAULT 1,
+  is_directory_visible INTEGER NOT NULL DEFAULT 1,
+  verification_status TEXT NOT NULL DEFAULT 'pending',
+  verified_at TEXT NOT NULL DEFAULT '',
+  verified_by TEXT NOT NULL DEFAULT '',
+  rejection_reason TEXT NOT NULL DEFAULT '',
   password_hash TEXT NOT NULL DEFAULT '',
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
@@ -77,6 +81,7 @@ CREATE TABLE IF NOT EXISTS content_posts (
   remote_post_id TEXT NOT NULL DEFAULT '',
   error_message TEXT NOT NULL DEFAULT '',
   show_on_directory INTEGER NOT NULL DEFAULT 0,
+  hidden_from_directory INTEGER NOT NULL DEFAULT 0,
   created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
@@ -94,10 +99,34 @@ CREATE TABLE IF NOT EXISTS approval_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_logs_post ON approval_logs(post_id);
 
--- Sesi login admin UMKM (token bearer).
+-- Sesi login (token bearer). role: UMKM_OWNER | SUPER_ADMIN.
+-- business_id boleh NULL untuk sesi SUPER_ADMIN.
 CREATE TABLE IF NOT EXISTS sessions (
   token       TEXT PRIMARY KEY,
-  business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  business_id INTEGER REFERENCES businesses(id) ON DELETE CASCADE,
+  role        TEXT NOT NULL DEFAULT 'UMKM_OWNER',
+  actor_name  TEXT NOT NULL DEFAULT '',
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
+
+-- Akun pengelola platform (Super Admin).
+CREATE TABLE IF NOT EXISTS platform_admins (
+  username    TEXT PRIMARY KEY,
+  name        TEXT NOT NULL DEFAULT '',
+  password_hash TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+-- Jejak aksi Super Admin (verifikasi, tolak, suspend, moderasi konten).
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor       TEXT NOT NULL DEFAULT '',
+  action      TEXT NOT NULL,
+  target_type TEXT NOT NULL DEFAULT '',
+  target_id   INTEGER NOT NULL DEFAULT 0,
+  target_name TEXT NOT NULL DEFAULT '',
+  note        TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON admin_audit_logs(created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_businesses_slug ON businesses(slug) WHERE slug != '';

@@ -44,7 +44,7 @@ function Profile({ business, onSaved }) {
           slug: form.slug,
           brand_color: form.brand_color,
           logo_path: form.logo_path,
-          show_on_directory: form.show_on_directory,
+          is_directory_visible: form.is_directory_visible,
         }),
       })
       setForm(saved)
@@ -133,7 +133,7 @@ function Profile({ business, onSaved }) {
             <textarea value={form.description ?? ''} onChange={set('description')} rows={3} className={input} />
           </label>
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
-            <input type="checkbox" checked={Boolean(form.show_on_directory)} onChange={set('show_on_directory')} className="h-4 w-4" />
+            <input type="checkbox" checked={Boolean(form.is_directory_visible)} onChange={set('is_directory_visible')} className="h-4 w-4" />
             Tampil di Direktori Publik
           </label>
           <div className="sm:col-span-2">

@@ -1,0 +1,82 @@
+import { useEffect, useState } from 'react'
+import { api } from '../../lib/api.js'
+import { Link } from '../router.jsx'
+import { Panel } from '../dashboard/shared.jsx'
+
+const CARDS = [
+  { key: 'total_businesses', label: 'Total UMKM' },
+  { key: 'pending', label: 'Menunggu verifikasi' },
+  { key: 'verified', label: 'Terverifikasi' },
+  { key: 'rejected', label: 'Ditolak' },
+  { key: 'suspended', label: 'Disuspend' },
+  { key: 'total_menus', label: 'Total menu' },
+  { key: 'posts_this_month', label: 'Konten dibuat bulan ini' },
+  { key: 'posted_this_month', label: 'Konten tayang bulan ini' },
+]
+
+function AdminOverview() {
+  const [data, setData] = useState(null)
+  const [logs, setLogs] = useState([])
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    Promise.all([api('/api/v1/super/overview'), api('/api/v1/super/audit-logs?limit=10')])
+      .then(([overview, audit]) => {
+        if (!alive) return
+        setData(overview)
+        setLogs(audit)
+      })
+      .catch((err) => alive && setError(err.message))
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  if (error) return <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>
+  if (!data) return <p className="text-sm text-slate-500">Memuat ringkasan platform…</p>
+
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {CARDS.map((card) => (
+          <div key={card.key} className="rounded-xl border border-slate-200 bg-white p-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{card.label}</p>
+            <p className="mt-1 text-3xl font-bold text-slate-900">{data[card.key] ?? 0}</p>
+          </div>
+        ))}
+      </div>
+
+      {data.pending > 0 && (
+        <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Ada {data.pending} pendaftar menunggu verifikasi.{' '}
+          <Link href="/admin/umkm" className="font-semibold underline">
+            Buka daftar pendaftar
+          </Link>
+        </p>
+      )}
+
+      <Panel title="Aktivitas admin terbaru">
+        {logs.length === 0 ? (
+          <p className="text-sm text-slate-500">Belum ada aksi tercatat.</p>
+        ) : (
+          <ul className="space-y-2">
+            {logs.map((log) => (
+              <li key={log.id} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                <p className="font-semibold text-slate-900">
+                  {log.action} · {log.target_name || `${log.target_type} #${log.target_id}`}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {log.actor} · {log.created_at}
+                  {log.note ? ` · ${log.note}` : ''}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+    </>
+  )
+}
+
+export default AdminOverview

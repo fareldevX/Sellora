@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
 import { API_BASE, api, rupiah, uploadFile } from '../../lib/api.js'
-import { Note, Panel } from './shared.jsx'
+import { toast } from '../../lib/toast.js'
+import { Confirm, Note, Panel, Spinner } from './shared.jsx'
 import { btnGhost, btnPrimary, input } from '../../lib/ui.js'
 
 const emptyForm = { name: '', price: 0, description: '', photo_path: '' }
 
-function Menus() {
+function Menus({ business }) {
   const [products, setProducts] = useState([])
   const [form, setForm] = useState(emptyForm)
   const [editing, setEditing] = useState(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState(null)
+  const verified = (business?.verification_status ?? 'verified') === 'verified'
 
   const load = useCallback(() => api('/api/v1/admin/products'), [])
 
@@ -30,10 +33,10 @@ function Menus() {
     try {
       await task()
       setProducts(await load())
-      setNote(`${label} berhasil`)
+      toast(`${label} berhasil`, 'success')
       return true
     } catch (err) {
-      setNote(`${label} gagal: ${err.message}`)
+      toast(`${label} gagal: ${err.message}`, 'error')
       return false
     } finally {
       setBusy(false)
@@ -91,16 +94,28 @@ function Menus() {
       }),
     )
 
-  const remove = (product) => run(`Hapus menu ${product.name}`, () => api(`/api/v1/admin/products/${product.id}`, { method: 'DELETE' }))
+  const remove = async (product) => {
+    setBusy(true)
+    try {
+      await run(`Hapus menu ${product.name}`, () => api(`/api/v1/admin/products/${product.id}`, { method: 'DELETE' }))
+      setPendingDelete(null)
+    } finally {
+      setBusy(false)
+    }
+  }
 
-  const generateIdea = (product) =>
-    run(`Generate ide ${product.name}`, () =>
-      api(`/api/v1/admin/products/${product.id}/ideas`, { method: 'POST' }),
-    )
+  const generateIdea = (product) => {
+    if (!verified) {
+      toast('Generate konten terkunci sampai usaha diverifikasi admin', 'error')
+      return
+    }
+    return run(`Generate ide ${product.name}`, () => api(`/api/v1/admin/products/${product.id}/ideas`, { method: 'POST' }))
+  }
 
   return (
     <>
       <Note text={note} />
+      {busy && <Spinner label="Menyimpan perubahan…" />}
 
       <Panel title="Tambah menu">
         <form onSubmit={submit} className="grid gap-2 sm:grid-cols-2">
@@ -172,7 +187,7 @@ function Menus() {
                     <button disabled={busy} onClick={() => toggleAvailable(product)} className={btnGhost}>
                       {product.available ? 'Tandai habis' : 'Tandai tersedia'}
                     </button>
-                    <button disabled={busy} onClick={() => remove(product)} className="rounded-lg border border-rose-300 px-3 py-1.5 text-sm font-semibold text-rose-700 disabled:opacity-50">
+                    <button disabled={busy} onClick={() => setPendingDelete(product)} className="rounded-lg border border-rose-300 px-3 py-1.5 text-sm font-semibold text-rose-700 disabled:opacity-50">
                       Hapus
                     </button>
                   </div>
@@ -182,6 +197,17 @@ function Menus() {
           ))}
         </ul>
       </Panel>
+
+      <Confirm
+        open={Boolean(pendingDelete)}
+        title={`Hapus menu ${pendingDelete?.name ?? ''}?`}
+        message="Menu yang dihapus tidak bisa dikembalikan. Konten lama yang memakainya tetap tersimpan."
+        confirmLabel="Hapus"
+        danger
+        busy={busy}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => remove(pendingDelete)}
+      />
     </>
   )
 }

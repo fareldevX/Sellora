@@ -1,4 +1,5 @@
 import { Link } from '../router.jsx'
+import { VERIFY_LABEL, VERIFY_STYLE } from '../../lib/ui.js'
 
 const NAV = [
   { href: '/dashboard', label: 'Ringkasan' },
@@ -18,7 +19,12 @@ function Layout({ path, business, onLogout, children }) {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-violet-600">Sellora · Dashboard UMKM</p>
-            <p className="text-sm font-semibold text-slate-900">{business?.name}</p>
+            <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+              {business?.name}
+              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${VERIFY_STYLE[business?.verification_status] ?? ''}`}>
+                {VERIFY_LABEL[business?.verification_status] ?? business?.verification_status}
+              </span>
+            </p>
           </div>
           <div className="flex items-center gap-2 text-sm">
             {slug && (
