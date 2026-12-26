@@ -109,3 +109,21 @@ func TestNewMode(t *testing.T) {
 		t.Errorf("baseURL gemini = %q", gen.BaseURL)
 	}
 }
+
+func TestRetryable(t *testing.T) {
+	if !Retryable(&HTTPError{Code: 429, Body: "rate"}) {
+		t.Fatal("429 harus retryable")
+	}
+	if !Retryable(&HTTPError{Code: 503}) {
+		t.Fatal("503 harus retryable")
+	}
+	if Retryable(&HTTPError{Code: 401}) {
+		t.Fatal("401 bukan retryable (key salah, cooldown tidak membantu)")
+	}
+	if !Retryable(context.DeadlineExceeded) {
+		t.Fatal("timeout harus retryable")
+	}
+	if Retryable(nil) {
+		t.Fatal("nil bukan retryable")
+	}
+}

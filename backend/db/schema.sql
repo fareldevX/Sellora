@@ -145,3 +145,53 @@ CREATE TABLE IF NOT EXISTS admin_audit_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_created ON admin_audit_logs(created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_businesses_slug ON businesses(slug) WHERE slug != '';
+
+-- Tahap 7: AI Settings & API Key Manager (khusus Super Admin).
+CREATE TABLE IF NOT EXISTS ai_providers (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  code          TEXT NOT NULL UNIQUE,
+  name          TEXT NOT NULL DEFAULT '',
+  base_url      TEXT NOT NULL DEFAULT '',
+  default_model TEXT NOT NULL DEFAULT '',
+  is_enabled    INTEGER NOT NULL DEFAULT 1,
+  priority      INTEGER NOT NULL DEFAULT 100,
+  timeout_ms    INTEGER NOT NULL DEFAULT 30000,
+  updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+-- key_encrypted = AES-256-GCM (base64 nonce+ciphertext), TIDAK pernah dikirim ke frontend.
+CREATE TABLE IF NOT EXISTS ai_api_keys (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider_id      INTEGER NOT NULL REFERENCES ai_providers(id) ON DELETE CASCADE,
+  label            TEXT NOT NULL DEFAULT '',
+  key_encrypted    TEXT NOT NULL,
+  key_last4        TEXT NOT NULL DEFAULT '',
+  status           TEXT NOT NULL DEFAULT 'ACTIVE',
+  cooldown_until   TEXT NOT NULL DEFAULT '',
+  error_count      INTEGER NOT NULL DEFAULT 0,
+  last_used_at     TEXT NOT NULL DEFAULT '',
+  last_tested_at   TEXT NOT NULL DEFAULT '',
+  last_test_status TEXT NOT NULL DEFAULT '',
+  created_by       TEXT NOT NULL DEFAULT '',
+  created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_ai_keys_provider ON ai_api_keys(provider_id, status);
+
+CREATE TABLE IF NOT EXISTS ai_routing_policies (
+  id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_type            TEXT NOT NULL UNIQUE,
+  primary_provider_id  INTEGER REFERENCES ai_providers(id) ON DELETE SET NULL,
+  fallback_provider_id INTEGER REFERENCES ai_providers(id) ON DELETE SET NULL,
+  model                TEXT NOT NULL DEFAULT '',
+  temperature          REAL NOT NULL DEFAULT 0.7,
+  max_tokens           INTEGER NOT NULL DEFAULT 1200,
+  is_active            INTEGER NOT NULL DEFAULT 1,
+  updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+-- Override runtime dari panel admin; value kosong = pakai .env.
+CREATE TABLE IF NOT EXISTS ai_settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);

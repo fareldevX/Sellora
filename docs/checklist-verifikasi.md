@@ -140,3 +140,17 @@ Buka `http://localhost:5173` di lebar HP (390px).
 6. `/dashboard/posters` (studio): pilih menu → pilih template (Minimal Clean / Bold Promo / Warm Culinary) → Render Poster → preview PNG tampil (1080x1080 / 1080x1350), tombol "Buka / unduh PNG" jalan, "Simpan ke jadwal konten" membuat draf baru dengan `template_id` + `rendered_poster_url`.
 7. Cek visual poster: badge, headline (word-wrap, tidak terpotong), sub-headline, harga tidak muncul dua kali, pita nama toko warna `brand_color`.
 8. Tanpa overflow horizontal di lebar 390px untuk `/dashboard`, `/dashboard/calendar`, `/dashboard/posters`.
+
+## 10. AI Settings & API Key Manager (`/admin/ai`, role SUPER_ADMIN)
+
+1. RBAC: token UMKM memanggil `GET /api/v1/super/ai/overview` → 403. Login admin (`admin`/`admin123`) → `/admin/ai` tampil 3 tab.
+2. Provider: ubah `base_url`/`default_model`/`priority`/`timeout_ms`, simpan → tersimpan, `ai_providers.updated_at` berubah, audit `ai_provider_update` tercatat.
+3. Tambah key: pilih provider + label + secret → respons hanya `masked_key` (`••••9xQ2`), tidak ada `key_encrypted`/plaintext. Cek DB: kolom `key_encrypted` = base64 nonce+ciphertext (bukan plaintext). Audit `ai_key_add` tanpa nilai secret.
+4. Test Key: `POST /api/v1/super/ai/keys/:id/test` → `last_test_status = "ok: ..."` (key valid) atau `"gagal: ..."` (key salah); `last_tested_at` terisi; key COOLDOWN yang sukses di-test kembali ACTIVE.
+5. Rotasi key: tambah key kedua, nonaktifkan key pertama (toggle → `DISABLED`) → `POST /api/v1/admin/schedule` memakai key kedua. Hapus key kedua → balik ke key pertama.
+6. Cooldown + fallback: key yang dibalas 429/5xx/timeout provider → status `COOLDOWN`, `cooldown_until` ~5 menit, `error_count` naik; gateway lanjut ke key lain / provider fallback; kalau semua gagal dan `ALLOW_MOCK_FALLBACK=true` → draf mock tetap jadi (HTTP 201). `Reset Cooldown` → `ACTIVE`, `error_count = 0`.
+7. Routing: `PUT /api/v1/super/ai/routing` untuk `WEEKLY_CALENDAR` / `REGEN_SLOT` / `MENU_OCR` (primary, fallback, model, temperature, max_tokens, aktif). Nilai temperature/max_tokens ikut terkirim ke provider.
+8. Mode & kuota: tab Routing & Limits → toggle `AI_MODE` (`live`/`mock`) dan `monthly_quota` → `overview.ai_mode` dan sisa kuota di `/dashboard` ikut berubah tanpa restart. `AI_MODE=mock` tidak memanggil provider sama sekali.
+9. Cache: perubahan admin berlaku < 45 detik (invalidasi langsung saat simpan), tanpa restart server.
+10. Audit log (`GET /api/v1/super/audit-logs`) memuat `ai_provider_update`, `ai_key_add`, `ai_key_test`, `ai_key_toggle`, `ai_key_reset_cooldown`, `ai_key_delete`, `ai_routing_update`, `ai_settings_update` — tidak ada nilai secret di kolom mana pun.
+11. UI 390px: 3 tab tanpa overflow; daftar key hanya menampilkan `••••last4`; tombol Hapus minta konfirmasi.

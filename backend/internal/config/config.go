@@ -23,7 +23,9 @@ type Config struct {
 	LLMAPIKey     string
 	LLMModel      string
 	LLMBaseURL    string
-	AIQuota       int // batas generate AI per UMKM per bulan
+	AIQuota       int // batas generate AI per UMKM per bulan (default; bisa dioverride di panel admin)
+	AllowMock     bool
+	AIVaultSecret string
 	MediaProvider string
 	SocialDriver  string
 	DryRun        bool
@@ -44,6 +46,8 @@ func Load() Config {
 		QueuePoll:     intEnv("QUEUE_POLL_SECONDS", 5),
 		AIMode:        strings.ToLower(env("AI_MODE", "mock")),
 		AIQuota:       intEnv("AI_MONTHLY_QUOTA", 30),
+		AllowMock:     env("ALLOW_MOCK_FALLBACK", "true") == "true",
+		AIVaultSecret: env("AI_VAULT_SECRET", ""),
 		LLMProvider:   env("LLM_PROVIDER", "mock"),
 		LLMAPIKey:     os.Getenv("LLM_API_KEY"),
 		LLMModel:      env("LLM_MODEL", ""),

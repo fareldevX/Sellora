@@ -8,17 +8,20 @@ import { Note, Panel } from '../dashboard/shared.jsx'
 import AdminOverview from './AdminOverview.jsx'
 import AdminUmkm from './AdminUmkm.jsx'
 import AdminModeration from './AdminModeration.jsx'
+import AdminAi from './AdminAi.jsx'
 
 const PAGES = {
   '/admin': AdminOverview,
   '/admin/umkm': AdminUmkm,
   '/admin/moderation': AdminModeration,
+  '/admin/ai': AdminAi,
 }
 
 const NAV = [
   { href: '/admin', label: 'Ringkasan platform' },
   { href: '/admin/umkm', label: 'Verifikasi UMKM' },
   { href: '/admin/moderation', label: 'Moderasi konten' },
+  { href: '/admin/ai', label: 'AI & API Key' },
 ]
 
 function AdminLogin({ onLogin }) {

@@ -226,9 +226,81 @@ type OpenAI struct {
 	Model   string
 	BaseURL string
 	Client  *http.Client
+	// Opsional, diisi dari ai_routing_policies saat lewat AiGatewayService.
+	Temperature float64
+	MaxTokens   int
+	TimeoutMS   int
 }
 
 func (o OpenAI) Mode() string { return "live" }
+
+// HTTPError adalah balasan non-2xx dari provider LLM (dipakai gateway untuk
+// memutuskan key perlu di-cooldown atau tidak).
+type HTTPError struct {
+	Code int
+	Body string
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("LLM menolak (%d): %s", e.Code, e.Body)
+}
+
+// Retryable: 429 / 5xx / timeout = salah key atau provider sedang sibuk,
+// jadi gateway pindah key / fallback provider.
+func Retryable(err error) bool {
+	if err == nil {
+		return false
+	}
+	var he *HTTPError
+	if errors.As(err, &he) {
+		return he.Code == 429 || he.Code >= 500
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var te interface{ Timeout() bool }
+	return errors.As(err, &te) && te.Timeout()
+}
+
+// Ping uji koneksi key: 1 panggilan chat sangat pendek, balik teks jawaban.
+func (o OpenAI) Ping(ctx context.Context) (string, error) {
+	if strings.TrimSpace(o.APIKey) == "" {
+		return "", errors.New("API key kosong")
+	}
+	client := o.Client
+	if client == nil {
+		timeout := time.Duration(o.TimeoutMS) * time.Millisecond
+		if timeout <= 0 {
+			timeout = 15 * time.Second
+		}
+		client = &http.Client{Timeout: timeout}
+	}
+	payload := map[string]any{
+		"model":      o.modelName(),
+		"messages":   []map[string]string{{"role": "user", "content": "ping, balas satu kata: ok"}},
+		"max_tokens": 5,
+	}
+	return o.post(ctx, client, o.baseName(), payload)
+}
+
+func (o OpenAI) baseName() string {
+	base := strings.TrimRight(strings.TrimSpace(o.BaseURL), "/")
+	if base == "" {
+		base = "https://generativelanguage.googleapis.com/v1beta/openai"
+	}
+	return base
+}
+
+func (o OpenAI) modelName() string {
+	model := strings.TrimSpace(o.Model)
+	if model == "" {
+		if strings.Contains(o.baseName(), "generativelanguage.googleapis.com") {
+			return "gemini-2.0-flash"
+		}
+		return "gpt-4o-mini"
+	}
+	return model
+}
 
 func (o OpenAI) Plan(ctx context.Context, req Request) ([]Draft, error) {
 	days := clampDays(req.Days)
@@ -285,21 +357,15 @@ func (o OpenAI) complete(ctx context.Context, schema map[string]any, system, use
 	if strings.TrimSpace(o.APIKey) == "" {
 		return "", errors.New("LLM_API_KEY belum diisi")
 	}
-	base := strings.TrimRight(strings.TrimSpace(o.BaseURL), "/")
-	if base == "" {
-		base = "https://generativelanguage.googleapis.com/v1beta/openai"
-	}
-	model := strings.TrimSpace(o.Model)
-	if model == "" {
-		if strings.Contains(base, "generativelanguage.googleapis.com") {
-			model = "gemini-2.0-flash"
-		} else {
-			model = "gpt-4o-mini"
-		}
-	}
+	base := o.baseName()
+	model := o.modelName()
 	client := o.Client
 	if client == nil {
-		client = &http.Client{Timeout: 60 * time.Second}
+		timeout := time.Duration(o.TimeoutMS) * time.Millisecond
+		if timeout <= 0 {
+			timeout = 60 * time.Second
+		}
+		client = &http.Client{Timeout: timeout}
 	}
 
 	messages := []map[string]string{
@@ -315,6 +381,12 @@ func (o OpenAI) complete(ctx context.Context, schema map[string]any, system, use
 				"type":        "json_schema",
 				"json_schema": map[string]any{"name": "content_slot", "strict": true, "schema": schema},
 			},
+		}
+		if o.Temperature > 0 {
+			payload["temperature"] = o.Temperature
+		}
+		if o.MaxTokens > 0 {
+			payload["max_tokens"] = o.MaxTokens
 		}
 		raw, err := o.post(ctx, client, base, payload)
 		if err != nil {
@@ -356,7 +428,7 @@ func (o OpenAI) post(ctx context.Context, client *http.Client, base string, payl
 		return "", err
 	}
 	if resp.StatusCode >= 300 {
-		return "", fmt.Errorf("LLM menolak (%d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return "", &HTTPError{Code: resp.StatusCode, Body: strings.TrimSpace(string(raw))}
 	}
 
 	var parsed struct {

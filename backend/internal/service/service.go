@@ -31,7 +31,7 @@ var (
 type Service struct {
 	Cfg       config.Config
 	Store     *store.Store
-	AI        ai.Generator
+	AI        *aiGateway
 	Renderer  render.Renderer
 	Publisher social.Publisher
 	Logger    *log.Logger
@@ -41,14 +41,16 @@ func New(cfg config.Config, st *store.Store, logger *log.Logger) *Service {
 	if logger == nil {
 		logger = log.Default()
 	}
-	return &Service{
+	s := &Service{
 		Cfg:       cfg,
 		Store:     st,
-		AI:        ai.New(cfg.AIMode, cfg.LLMProvider, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMBaseURL),
 		Renderer:  render.New(cfg.MediaProvider),
 		Publisher: social.New(cfg.SocialDriver, logger),
 		Logger:    logger,
 	}
+	// AI gateway baca provider/key/routing dari DB (fallback .env lalu Mock).
+	s.AI = newAIGateway(s)
+	return s
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }

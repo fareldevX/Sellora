@@ -77,6 +77,7 @@ Panel Super Admin (role `SUPER_ADMIN`, semua route `/admin/*` dan API `/api/v1/s
 - `/admin` — ringkasan platform: total UMKM (pending, verified, rejected, suspended), total menu, konten dibuat/tayang bulan ini, 10 audit log terakhir
 - `/admin/umkm` — daftar pendaftar dengan filter status + pencarian; detail profil/alamat/kontak/sampel menu; aksi Setujui (Verify), Tolak (wajib alasan), Suspend, Aktifkan Kembali
 - `/admin/moderation` — postingan `POSTED` terbaru + tombol Hide from Directory
+- `/admin/ai` — AI Settings & API Key Manager: Providers & Models, API Key Vault (tambah/test/toggle/reset cooldown/hapus key ber-mask), Routing & Limits (model & temperature per task type, toggle `AI_MODE`, kuota bulanan UMKM)
 
 ## RBAC & verifikasi UMKM
 
@@ -148,6 +149,14 @@ Super Admin (role `SUPER_ADMIN`, prefix `/api/v1/super`):
 - `GET /api/v1/super/posts?limit=` — konten `POSTED` untuk moderasi
 - `POST /api/v1/super/posts/:id/hide` — sembunyikan dari direktori (`hidden_from_directory = 1`)
 - `GET /api/v1/super/audit-logs?limit=` — riwayat `admin_audit_logs`
+- `GET /api/v1/super/ai/overview` — provider, key (ber-mask `••••last4`, tanpa ciphertext), routing, settings
+- `PUT /api/v1/super/ai/providers/:id` — `{name, base_url, default_model, is_enabled, priority, timeout_ms}`
+- `POST /api/v1/super/ai/keys` — `{provider_id, label, secret}` → disimpan terenkripsi AES-256-GCM (`AI_VAULT_SECRET` / file `data/.ai_vault_secret`)
+- `POST /api/v1/super/ai/keys/:id/test|toggle|reset-cooldown`, `DELETE /api/v1/super/ai/keys/:id`
+- `PUT /api/v1/super/ai/routing` — `{task_type, primary_provider_id, fallback_provider_id, model, temperature, max_tokens, is_active}`
+- `PUT /api/v1/super/ai/settings` — `{ai_mode: "live"|"mock", monthly_quota}` (override `.env`)
+
+Halaman `/admin/ai` (tab Providers & Models, API Key Vault, Routing & Limits) mengatur semuanya. `AiGatewayService` membaca konfigurasi DB (cache 45 detik, di-invalidate saat admin menyimpan): key `ACTIVE` di provider utama → 429/5xx/timeout → key di-`COOLDOWN` (5 menit x 2^error) lalu coba key lain → provider fallback → mock bila `ALLOW_MOCK_FALLBACK=true`. Semua perubahan tercatat di `admin_audit_logs` tanpa nilai secret.
 
 Semua perpindahan status konten tercatat di `approval_logs`; aksi admin di `admin_audit_logs`.
 
@@ -156,7 +165,9 @@ Semua perpindahan status konten tercatat di `approval_logs`; aksi admin di `admi
 - `HOST`, `PORT`, `CORS_ORIGINS`, `PUBLIC_BASE_URL`
 - `DATA_DIR`, `DB_PATH` — folder data runtime dan berkas SQLite
 - `QUEUE_POLL_SECONDS` — interval polling worker
-- `AI_MODE` (`mock` | `live`), `AI_MONTHLY_QUOTA` (default 30 generate/UMKM/bulan)
+- `AI_MODE` (`mock` | `live`), `AI_MONTHLY_QUOTA` (default 30 generate/UMKM/bulan) — bisa dioverride dari panel `/admin/ai`
+- `AI_VAULT_SECRET` — secret enkripsi API key AI (AES-256-GCM); kosong = dibuat file acak `data/.ai_vault_secret`
+- `ALLOW_MOCK_FALLBACK` (default `true`) — kalau semua provider AI gagal, turun ke mock terstruktur
 - `LLM_PROVIDER` (`mock` | `gemini` | `openai` | `openrouter`), `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` — `AI_MODE=live` + key terisi = panggil LLM asli (structured output JSON + validasi + retry 3x); key kosong / mode `mock` = otomatis fallback ke mock
 - `MEDIA_PROVIDER` (`mock`), `SOCIAL_DRIVER` (`dry-run`), `AUTO_POST_DRY_RUN`
 - `META_*`, `IG_ACCESS_TOKEN`, `FB_PAGE_ACCESS_TOKEN`, `FB_PAGE_ID` — disiapkan untuk fase integrasi Meta

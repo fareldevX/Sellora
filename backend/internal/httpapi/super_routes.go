@@ -11,6 +11,8 @@ import (
 
 // mountSuper mendaftarkan endpoint panel Super Admin (role SUPER_ADMIN).
 func mountSuper(g fiber.Router, svc *service.Service) {
+	mountSuperAI(g, svc)
+
 	g.Get("/overview", func(c *fiber.Ctx) error {
 		overview, err := svc.SuperOverview()
 		if err != nil {

@@ -14,7 +14,7 @@ var ErrQuota = errors.New("kuota generate AI habis")
 
 // AIQuotaInfo mengembalikan (terpakai bulan ini, batas, sisa).
 func (s *Service) AIQuotaInfo(businessID int64) (used, quota, left int) {
-	quota = s.Cfg.AIQuota
+	quota = s.AI.monthlyQuota()
 	if quota <= 0 {
 		quota = 30
 	}
