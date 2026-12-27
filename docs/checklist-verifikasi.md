@@ -154,3 +154,18 @@ Buka `http://localhost:5173` di lebar HP (390px).
 9. Cache: perubahan admin berlaku < 45 detik (invalidasi langsung saat simpan), tanpa restart server.
 10. Audit log (`GET /api/v1/super/audit-logs`) memuat `ai_provider_update`, `ai_key_add`, `ai_key_test`, `ai_key_toggle`, `ai_key_reset_cooldown`, `ai_key_delete`, `ai_routing_update`, `ai_settings_update` — tidak ada nilai secret di kolom mana pun.
 11. UI 390px: 3 tab tanpa overflow; daftar key hanya menampilkan `••••last4`; tombol Hapus minta konfirmasi.
+
+## 11. Auto-post scheduler & social publisher (Tahap 8)
+
+Jalankan API dengan `PUBLISH_MODE=mock PUBLISH_MOCK_LATENCY_MS=50 PUBLISH_RETRY_BASE_SECONDS=1 PUBLISH_MAX_RETRIES=3` dan worker: `PUBLISH_MODE=mock PUBLISH_RETRY_BASE_SECONDS=1 QUEUE_POLL_SECONDS=1 go run ./cmd/worker` (atau pakai `POST /api/v1/super/publish/run-due` sebagai admin).
+
+1. Migrasi: DB lama (sebelum Tahap 8) dibuka API → `content_posts` punya kolom `attempts, max_retries, next_retry_at, idempotency_key, locked_at, posted_at`; `social_accounts` punya `account_handle, external_account_id, token_encrypted, token_expires_at`; token plaintext lama otomatis terenkripsi (tidak ada nilai `tok-...` di kolom `token_encrypted`).
+2. Akun medsos: `POST /api/v1/admin/social-accounts {platform, account_handle, external_account_id, access_token, token_expires_at}` → baris tersimpan dengan `token_encrypted` base64 (bukan plaintext), `status = connected`; `token_expires_at` di masa lalu → `status = expired`; `GET /api/v1/admin/social-accounts` tidak pernah mengembalikan token, hanya `token_status` (`tersimpan`/`kosong`) + `publish_mode`.
+3. Happy path: draft (ada poster) → approve → schedule ke waktu lewat → worker ambil → `posting` → `posted`, `remote_post_id` terisi format `mock-<platform>-<postID>-<hhmm>`, `posted_at` + `attempts = 1` terisi, satu baris `social_publish_logs` status `success` `response_code 200`.
+4. Idempotency: set post yang sudah `posted` kembali ke `scheduled` (dengan `scheduled_at` sama) → worker/run-due jalan lagi → tidak ada kiriman kedua: log baru `skipped`, status tetap `posted` dengan `remote_post_id` lama.
+5. Gagal + backoff: jalankan worker dengan `FORCE_FAIL_RATE=1` → tiap gagal `attempts` naik dan `next_retry_at` maju (1s, 2s, 4s …), log `failed` dengan `error_message`; setelah `attempts = max_retries` status jadi `failed` permanen (tidak diambil worker lagi).
+6. Retry manual: `POST /api/v1/admin/posts/:id/retry` (tombol **Retry** di `/dashboard/calendar`) → status `scheduled`, `attempts` kembali 0; worker dengan `FORCE_FAIL_RATE=0` → `posted` + log `success`; semua log percobaan tetap tersimpan berurutan `attempt_no`.
+7. Meta guard: `PUBLISH_MODE=meta` tanpa token akun / token kedaluwarsa → publish gagal terkontrol `response_code 401` + `error_message` jelas, proses tidak crash. (`go test ./internal/social/` menguji mock validasi caption/gambar kosong = 400 dan `FORCE_FAIL_RATE=1`.)
+8. UI UMKM: `/dashboard/accounts` tampil status koneksi akun, mode publish, riwayat 20 publish terakhir (status, kode, error, id eksternal); `/dashboard/calendar` punya filter `publishing`, tombol **Publish Now (Mock/Test)** untuk `approved`/`scheduled`, tombol **Retry** untuk `failed`, baris `percobaan X/max · coba lagi · tayang · id remote`.
+9. UI Super Admin: `/admin` panel "Antrean auto-post" (jatuh tempo, scheduled, publishing, gagal 24 jam, tayang 24 jam) sinkron dengan `GET /api/v1/super/publish/queue`; tombol "Jalankan antrean sekarang" memanggil `POST /api/v1/super/publish/run-due`.
+10. RBAC: token UMKM ke `/api/v1/super/publish/*` → 403. Tanpa overflow horizontal di lebar 390px untuk `/dashboard/accounts`, `/dashboard/calendar`, `/admin`.

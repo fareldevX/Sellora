@@ -47,17 +47,41 @@ CREATE TABLE IF NOT EXISTS content_templates (
 );
 
 CREATE TABLE IF NOT EXISTS social_accounts (
-  id               INTEGER PRIMARY KEY AUTOINCREMENT,
-  business_id      INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
-  platform         TEXT NOT NULL CHECK (platform IN ('instagram', 'facebook')),
-  account_name     TEXT NOT NULL DEFAULT '',
-  external_id      TEXT NOT NULL DEFAULT '',
-  access_token     TEXT NOT NULL DEFAULT '',
-  token_expires_at TEXT NOT NULL DEFAULT '',
-  status           TEXT NOT NULL DEFAULT 'active',
-  created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  business_id         INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  platform            TEXT NOT NULL CHECK (platform IN ('instagram', 'facebook')),
+  account_handle      TEXT NOT NULL DEFAULT '',
+  external_account_id TEXT NOT NULL DEFAULT '',
+  token_encrypted     TEXT NOT NULL DEFAULT '',
+  token_expires_at    TEXT NOT NULL DEFAULT '',
+  status              TEXT NOT NULL DEFAULT 'connected'
+                      CHECK (status IN ('connected', 'expired', 'disconnected')),
+  created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  updated_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   UNIQUE (business_id, platform)
 );
+
+-- Log setiap percobaan kirim ke medsos (attempt_no, kode respons, error, id eksternal).
+CREATE TABLE IF NOT EXISTS social_publish_logs (
+  id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+  post_id               INTEGER NOT NULL REFERENCES content_posts(id) ON DELETE CASCADE,
+  business_id           INTEGER NOT NULL DEFAULT 0,
+  platform              TEXT NOT NULL DEFAULT '',
+  attempt_no            INTEGER NOT NULL DEFAULT 1,
+  idempotency_key       TEXT NOT NULL DEFAULT '',
+  status                TEXT NOT NULL DEFAULT 'failed'
+                        CHECK (status IN ('success', 'failed', 'skipped')),
+  request_summary       TEXT NOT NULL DEFAULT '',
+  response_code         INTEGER NOT NULL DEFAULT 0,
+  error_message         TEXT NOT NULL DEFAULT '',
+  published_external_id TEXT NOT NULL DEFAULT '',
+  created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_pub_logs_post ON social_publish_logs(post_id, id);
+CREATE INDEX IF NOT EXISTS idx_pub_logs_business ON social_publish_logs(business_id, created_at);
+-- Idempotency: satu post+jadwal+platform hanya boleh sukses sekali.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pub_logs_idem ON social_publish_logs(idempotency_key)
+  WHERE status = 'success' AND idempotency_key != '';
 
 -- Antrean publikasi = baris berstatus 'scheduled' dengan scheduled_at <= sekarang.
 CREATE TABLE IF NOT EXISTS content_posts (
@@ -76,12 +100,18 @@ CREATE TABLE IF NOT EXISTS content_posts (
   visual_text   TEXT NOT NULL DEFAULT '',
   scheduled_at  TEXT NOT NULL DEFAULT '',
   status        TEXT NOT NULL DEFAULT 'draft'
-                CHECK (status IN ('draft', 'approved', 'scheduled', 'posted', 'failed', 'archived')),
+                CHECK (status IN ('draft', 'approved', 'scheduled', 'publishing', 'posted', 'failed', 'archived')),
   poster_path   TEXT NOT NULL DEFAULT '',
   rendered_poster_url TEXT NOT NULL DEFAULT '',
   badge_text    TEXT NOT NULL DEFAULT '',
   remote_post_id TEXT NOT NULL DEFAULT '',
   error_message TEXT NOT NULL DEFAULT '',
+  attempts      INTEGER NOT NULL DEFAULT 0,
+  max_retries   INTEGER NOT NULL DEFAULT 3,
+  next_retry_at TEXT NOT NULL DEFAULT '',
+  idempotency_key TEXT NOT NULL DEFAULT '',
+  locked_at     TEXT NOT NULL DEFAULT '',
+  posted_at     TEXT NOT NULL DEFAULT '',
   show_on_directory INTEGER NOT NULL DEFAULT 0,
   hidden_from_directory INTEGER NOT NULL DEFAULT 0,
   created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),

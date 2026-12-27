@@ -37,6 +37,10 @@ func Open(path string) (*Store, error) {
 		conn.Close()
 		return nil, fmt.Errorf("jalankan skema: %w", err)
 	}
+	if err := migrate(conn, path); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("migrasi database: %w", err)
+	}
 	if _, err := conn.Exec(db.Seed); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("jalankan seed: %w", err)

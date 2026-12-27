@@ -28,7 +28,7 @@ func main() {
 
 	svc := service.New(cfg, st, log.Default())
 	interval := time.Duration(cfg.QueuePoll) * time.Second
-	log.Printf("worker auto-post jalan, poll tiap %s (driver=%s)", interval, cfg.SocialDriver)
+	log.Printf("worker auto-post jalan, poll tiap %s (publish_mode=%s, max_retries=%d)", interval, cfg.PublishMode, cfg.PublishMaxRetries)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

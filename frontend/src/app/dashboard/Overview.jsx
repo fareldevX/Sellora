@@ -64,7 +64,7 @@ function Overview() {
             {data.accounts.map((account) => (
               <li key={account.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
                 <span className="font-semibold text-slate-900">
-                  {account.platform} · {account.account_name || account.external_id}
+                  {account.platform} · {account.account_handle || account.external_account_id}
                 </span>
                 <span className="text-xs font-semibold text-slate-600">{account.status}</span>
               </li>

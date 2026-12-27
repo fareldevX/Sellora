@@ -73,7 +73,7 @@ func (s *Service) EnsureDemoSeed(ctx context.Context) error {
 		return err
 	}
 	if _, err := s.AddSocialAccount(business.ID, models.SocialAccount{
-		Platform: "instagram", AccountName: "@warungbusri", ExternalID: "178414000",
+		Platform: "instagram", AccountHandle: "@warungbusri", ExternalAccountID: "178414000",
 	}, "tok-mock"); err != nil {
 		return err
 	}

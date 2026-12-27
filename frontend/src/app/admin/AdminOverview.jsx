@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { api } from '../../lib/api.js'
 import { Link } from '../router.jsx'
 import { Panel } from '../dashboard/shared.jsx'
+import { toast } from '../../lib/toast.js'
+import { btnDark } from '../../lib/ui.js'
 
 const CARDS = [
   { key: 'total_businesses', label: 'Total UMKM' },
@@ -19,6 +21,23 @@ function AdminOverview() {
   const [data, setData] = useState(null)
   const [logs, setLogs] = useState([])
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const loadOverview = () => api('/api/v1/super/overview').then(setData)
+
+  async function runDue() {
+    setBusy(true)
+    try {
+      const results = await api('/api/v1/super/publish/run-due', { method: 'POST' })
+      const ok = results.filter((r) => r.status === 'posted').length
+      toast(`Antrean dijalankan: ${ok}/${results.length} terkirim`, 'success')
+      await loadOverview()
+    } catch (err) {
+      toast(`Jalankan antrean gagal: ${err.message}`, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   useEffect(() => {
     let alive = true
@@ -56,6 +75,35 @@ function AdminOverview() {
           </Link>
         </p>
       )}
+
+      <Panel
+        title="Antrean auto-post"
+        action={
+          <button disabled={busy} onClick={runDue} className={btnDark}>
+            Jalankan antrean sekarang
+          </button>
+        }
+      >
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {[
+            ['due', 'Jatuh tempo'],
+            ['scheduled', 'Scheduled'],
+            ['publishing', 'Publishing'],
+            ['failed_24h', 'Gagal 24 jam'],
+            ['posted_24h', 'Tayang 24 jam'],
+          ].map(([key, label]) => (
+            <div key={key} className="rounded-lg border border-slate-200 px-3 py-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+              <p className="text-2xl font-bold text-slate-900">{data.publish?.[key] ?? 0}</p>
+            </div>
+          ))}
+        </div>
+        {(data.publish?.failed_24h ?? 0) > 0 && (
+          <p className="text-xs font-semibold text-rose-700">
+            Ada {data.publish.failed_24h} post gagal 24 jam terakhir — cek /admin/moderation atau log publish.
+          </p>
+        )}
+      </Panel>
 
       <Panel title="Aktivitas admin terbaru">
         {logs.length === 0 ? (

@@ -17,6 +17,7 @@ import (
 	"sellora/api/internal/ai"
 	"sellora/api/internal/config"
 	"sellora/api/internal/models"
+	"sellora/api/internal/aivault"
 	"sellora/api/internal/render"
 	"sellora/api/internal/social"
 	"sellora/api/internal/store"
@@ -45,7 +46,13 @@ func New(cfg config.Config, st *store.Store, logger *log.Logger) *Service {
 		Cfg:       cfg,
 		Store:     st,
 		Renderer:  render.New(cfg.MediaProvider),
-		Publisher: social.New(cfg.SocialDriver, logger),
+		Publisher: social.New(social.Config{
+			Mode:          cfg.PublishMode,
+			LatencyMS:     cfg.PublishLatencyMS,
+			ForceFailRate: cfg.ForceFailRate,
+			GraphVersion:  cfg.GraphVersion,
+			Logger:        logger,
+		}),
 		Logger:    logger,
 	}
 	// AI gateway baca provider/key/routing dari DB (fallback .env lalu Mock).
@@ -247,42 +254,103 @@ func (s *Service) templateByCode(code string) (models.Template, error) {
 // ---------- social accounts ----------
 
 func (s *Service) AddSocialAccount(businessID int64, in models.SocialAccount, accessToken string) (models.SocialAccount, error) {
-	if in.Platform != "instagram" && in.Platform != "facebook" {
+	platform := strings.ToLower(strings.TrimSpace(in.Platform))
+	if platform != "instagram" && platform != "facebook" {
 		return models.SocialAccount{}, fmt.Errorf("%w: platform harus instagram atau facebook", ErrInvalid)
 	}
 	if _, err := s.GetBusiness(businessID); err != nil {
 		return models.SocialAccount{}, err
 	}
-	_, err := s.Store.DB.Exec(`INSERT INTO social_accounts (business_id, platform, account_name, external_id, access_token, created_at)
-		VALUES (?, ?, ?, ?, ?, ?)
+	enc := ""
+	if tok := strings.TrimSpace(accessToken); tok != "" {
+		v, err := aivault.Seal(s.AI.key(), tok)
+		if err != nil {
+			return models.SocialAccount{}, err
+		}
+		enc = v
+	}
+	// Mode mock boleh tanpa token (token palsu); mode meta wajib token.
+	status := "connected"
+	if enc == "" && strings.EqualFold(s.Cfg.PublishMode, "meta") {
+		status = "disconnected"
+	}
+	ts := now()
+	_, err := s.Store.DB.Exec(`INSERT INTO social_accounts
+		(business_id, platform, account_handle, external_account_id, token_encrypted, token_expires_at, status, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (business_id, platform) DO UPDATE SET
-			account_name = excluded.account_name,
-			external_id = excluded.external_id,
-			access_token = excluded.access_token`,
-		businessID, in.Platform, in.AccountName, in.ExternalID, accessToken, now())
+			account_handle = excluded.account_handle,
+			external_account_id = excluded.external_account_id,
+			token_encrypted = CASE WHEN excluded.token_encrypted != '' THEN excluded.token_encrypted ELSE social_accounts.token_encrypted END,
+			token_expires_at = excluded.token_expires_at,
+			status = excluded.status,
+			updated_at = excluded.updated_at`,
+		businessID, platform, strings.TrimSpace(in.AccountHandle), strings.TrimSpace(in.ExternalAccountID),
+		enc, strings.TrimSpace(in.TokenExpiresAt), status, ts, ts)
 	if err != nil {
 		return models.SocialAccount{}, err
 	}
-	return s.socialAccount(businessID, in.Platform)
+	return s.socialAccount(businessID, platform)
+}
+
+const accountColumns = `id, business_id, platform, account_handle, external_account_id, status, token_expires_at, created_at, updated_at,
+	CASE WHEN token_encrypted != '' THEN 'tersimpan' ELSE 'kosong' END`
+
+func (s *Service) scanAccount(row scanner) (models.SocialAccount, error) {
+	var a models.SocialAccount
+	if err := row.Scan(&a.ID, &a.BusinessID, &a.Platform, &a.AccountHandle, &a.ExternalAccountID,
+		&a.Status, &a.TokenExpiresAt, &a.CreatedAt, &a.UpdatedAt, &a.TokenStatus); err != nil {
+		return models.SocialAccount{}, err
+	}
+	a.Status = effectiveAccountStatus(a)
+	return a, nil
+}
+
+// effectiveAccountStatus: token kedaluwarsa → expired (walau status DB connected).
+func effectiveAccountStatus(a models.SocialAccount) string {
+	if a.Status == "connected" && strings.TrimSpace(a.TokenExpiresAt) != "" {
+		if t, err := time.Parse(time.RFC3339, a.TokenExpiresAt); err == nil && t.Before(time.Now()) {
+			return "expired"
+		}
+	}
+	return a.Status
 }
 
 func (s *Service) socialAccount(businessID int64, platform string) (models.SocialAccount, error) {
-	var a models.SocialAccount
-	err := s.Store.DB.QueryRow(`SELECT id, business_id, platform, account_name, external_id, status, created_at,
-			CASE WHEN access_token != '' THEN 'tersimpan' ELSE 'mock' END
-		FROM social_accounts WHERE business_id = ? AND platform = ?`, businessID, platform).
-		Scan(&a.ID, &a.BusinessID, &a.Platform, &a.AccountName, &a.ExternalID, &a.Status, &a.CreatedAt, &a.TokenStatus)
+	a, err := s.scanAccount(s.Store.DB.QueryRow(`SELECT `+accountColumns+` FROM social_accounts
+		WHERE business_id = ? AND platform = ?`, businessID, platform))
 	if errors.Is(err, sql.ErrNoRows) {
 		return models.SocialAccount{}, ErrNotFound
 	}
 	return a, err
 }
 
-func (s *Service) socialToken(businessID int64, platform string) (token, externalID string) {
-	row := s.Store.DB.QueryRow(`SELECT access_token, external_id FROM social_accounts
-		WHERE business_id = ? AND platform = ? AND status = 'active'`, businessID, platform)
-	_ = row.Scan(&token, &externalID)
-	return token, externalID
+// socialAccountFor mengambil akun + token terdekripsi untuk worker publish.
+// Akun belum terdaftar → ErrNotFound (mock tetap jalan tanpa token).
+func (s *Service) socialAccountFor(businessID int64, platform string) (models.SocialAccount, string, error) {
+	var a models.SocialAccount
+	var enc string
+	err := s.Store.DB.QueryRow(`SELECT id, business_id, platform, account_handle, external_account_id, status,
+		token_expires_at, created_at, updated_at, token_encrypted,
+		CASE WHEN token_encrypted != '' THEN 'tersimpan' ELSE 'kosong' END
+		FROM social_accounts WHERE business_id = ? AND platform = ?`, businessID, platform).
+		Scan(&a.ID, &a.BusinessID, &a.Platform, &a.AccountHandle, &a.ExternalAccountID, &a.Status,
+			&a.TokenExpiresAt, &a.CreatedAt, &a.UpdatedAt, &enc, &a.TokenStatus)
+	if errors.Is(err, sql.ErrNoRows) {
+		return models.SocialAccount{}, "", ErrNotFound
+	}
+	if err != nil {
+		return models.SocialAccount{}, "", err
+	}
+	a.Status = effectiveAccountStatus(a)
+	if enc == "" {
+		return a, "", nil
+	}
+	tok, err := aivault.Open(s.AI.key(), enc)
+	if err != nil {
+		return a, "", fmt.Errorf("token akun %s tidak bisa didekripsi: %w", a.Platform, err)
+	}
+	return a, tok, nil
 }
 
 // ---------- uploads ----------
@@ -488,6 +556,7 @@ func (s *Service) updatePoster(postID int64, rel string) error {
 const postColumns = `id, business_id, product_id, template_id, platform, hook, caption, hashtags, local_moment,
 	day_index, post_time, content_type, visual_text,
 	scheduled_at, status, poster_path, rendered_poster_url, badge_text, remote_post_id, error_message,
+	attempts, max_retries, next_retry_at, posted_at, idempotency_key,
 	show_on_directory, hidden_from_directory, created_at, updated_at`
 
 type scanner interface{ Scan(dest ...any) error }
@@ -499,7 +568,8 @@ func (s *Service) scanPost(row scanner) (models.Post, error) {
 	err := row.Scan(&p.ID, &p.BusinessID, &productID, &templateID, &p.Platform, &p.Hook, &p.Caption,
 		&p.Hashtags, &p.LocalMoment, &p.DayIndex, &p.PostTime, &p.ContentType, &p.VisualText,
 		&p.ScheduledAt, &p.Status, &p.PosterPath, &p.RenderedPosterURL, &p.BadgeText, &p.RemotePostID,
-		&p.ErrorMessage, &show, &hidden, &p.CreatedAt, &p.UpdatedAt)
+		&p.ErrorMessage, &p.Attempts, &p.MaxRetries, &p.NextRetryAt, &p.PostedAt, &p.IdempotencyKey,
+		&show, &hidden, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		return models.Post{}, err
 	}
@@ -616,78 +686,6 @@ func (s *Service) SchedulePost(postID int64, scheduledAt time.Time, actor, note 
 		return models.Post{}, err
 	}
 	return s.GetPost(postID)
-}
-
-type PublishResult struct {
-	PostID  int64  `json:"post_id"`
-	Status  string `json:"status"`
-	Remote  string `json:"remote_post_id"`
-	Error   string `json:"error,omitempty"`
-}
-
-// PublishDue mengambil post scheduled yang sudah jatuh tempo lalu mempublikasikannya.
-func (s *Service) PublishDue(ctx context.Context, limit int) ([]PublishResult, error) {
-	if limit <= 0 {
-		limit = 10
-	}
-	rows, err := s.Store.DB.Query(`SELECT `+postColumns+` FROM content_posts
-		WHERE status = ? AND scheduled_at != '' AND scheduled_at <= ?
-		ORDER BY scheduled_at LIMIT ?`, models.StatusScheduled, now(), limit)
-	if err != nil {
-		return nil, err
-	}
-	due := []models.Post{}
-	for rows.Next() {
-		p, err := s.scanPost(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		due = append(due, p)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	results := []PublishResult{}
-	for _, post := range due {
-		token, externalID := s.socialToken(post.BusinessID, post.Platform)
-		imagePath := filepath.Join(s.Cfg.DataDir, filepath.FromSlash(post.PosterPath))
-
-		remoteID, pubErr := s.Publisher.Publish(ctx, social.PublishRequest{
-			PostID:      post.ID,
-			Platform:    post.Platform,
-			Caption:     post.Caption + "\n\n" + post.Hashtags,
-			ImagePath:   imagePath,
-			AccessToken: token,
-			ExternalID:  externalID,
-		})
-
-		res := PublishResult{PostID: post.ID}
-		if pubErr != nil {
-			if err := s.setStatus(post.ID, models.StatusFailed, "", pubErr.Error()); err != nil {
-				return results, err
-			}
-			if err := s.addLog(post.ID, "system", models.StatusScheduled, models.StatusFailed, pubErr.Error()); err != nil {
-				return results, err
-			}
-			res.Status = models.StatusFailed
-			res.Error = pubErr.Error()
-		} else {
-			if err := s.setStatus(post.ID, models.StatusPosted, remoteID, ""); err != nil {
-				return results, err
-			}
-			if err := s.addLog(post.ID, "system", models.StatusScheduled, models.StatusPosted, "publikasi sukses"); err != nil {
-				return results, err
-			}
-			res.Status = models.StatusPosted
-			res.Remote = remoteID
-		}
-		results = append(results, res)
-	}
-
-	return results, nil
 }
 
 func (s *Service) setStatus(postID int64, status, remoteID, errMsg string) error {

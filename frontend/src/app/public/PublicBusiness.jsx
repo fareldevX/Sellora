@@ -118,7 +118,7 @@ function PublicBusiness({ slug }) {
             </a>
           )}
           {accounts.map((acc) => {
-            const url = socialUrl(acc.platform, acc.account_name)
+            const url = socialUrl(acc.platform, acc.account_handle)
             if (!url) return null
             return (
               <a
@@ -128,7 +128,7 @@ function PublicBusiness({ slug }) {
                 rel="noreferrer"
                 className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:border-violet-300"
               >
-                {acc.platform === 'instagram' ? 'Instagram' : 'Facebook'} {acc.account_name}
+                {acc.platform === 'instagram' ? 'Instagram' : 'Facebook'} {acc.account_handle}
               </a>
             )
           })}

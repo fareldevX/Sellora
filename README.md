@@ -68,13 +68,13 @@ Dashboard UMKM (role `UMKM_OWNER`, token disimpan di `localStorage`):
 - `/dashboard` — banner status verifikasi (pending / rejected + alasan / suspended), onboarding checklist, ringkasan: total menu, draft menunggu review, jadwal hari ini, status koneksi medsos, sisa kuota generate AI bulan ini
 - `/dashboard/profile` — nama usaha, kategori, area, tone of voice, brand color, logo, slug, toggle tampil di direktori
 - `/dashboard/menus` — CRUD menu: nama, harga, deskripsi, foto asli, status tersedia/habis, tombol "Generate Ide dari Menu Ini"
-- `/dashboard/calendar` — kalender 7 hari + filter status, edit hook/caption/jam, regenerate 1 slot, aksi approve/schedule/publish/reject
+- `/dashboard/calendar` — kalender 7 hari + filter status (termasuk `publishing`), edit hook/caption/jam, regenerate 1 slot, aksi approve/schedule, tombol **Publish Now (Mock/Test)** dan **Retry** untuk post `failed`, info percobaan (`percobaan 1/3 · coba lagi … · id mock-…`)
 - `/dashboard/posters` — studio poster (uji cepat): pilih menu → edit headline/sub-headline/badge → pilih template (Minimal Clean 1:1, Bold Promo 4:5, Warm Culinary 4:5) → Render Poster → unduh PNG atau simpan ke jadwal; plus editor render ulang untuk post yang sudah ada
-- `/dashboard/accounts` — akun IG/FB mode mock/dry-run + status token
+- `/dashboard/accounts` — akun IG/FB + status koneksi (`connected`/`expired`/`disconnected`), status token (`tersimpan`/`kosong`), riwayat 20 publish terakhir (percobaan, kode respons, error, id eksternal), mode publish aktif (`mock`/`meta`)
 
 Panel Super Admin (role `SUPER_ADMIN`, semua route `/admin/*` dan API `/api/v1/super/*` menolak role lain dengan 403). `/admin/umkm` pakai drawer tinjau (profil, alamat, kontak, logo, contoh menu + foto) berisi tombol Setujui / Tolak (alasan wajib) / Suspend-Aktifkan:
 
-- `/admin` — ringkasan platform: total UMKM (pending, verified, rejected, suspended), total menu, konten dibuat/tayang bulan ini, 10 audit log terakhir
+- `/admin` — ringkasan platform: total UMKM (pending, verified, rejected, suspended), total menu, konten dibuat/tayang bulan ini, **antrean auto-post** (jatuh tempo, scheduled, publishing, gagal 24 jam, tayang 24 jam) + tombol "Jalankan antrean sekarang", 10 audit log terakhir
 - `/admin/umkm` — daftar pendaftar dengan filter status + pencarian; detail profil/alamat/kontak/sampel menu; aksi Setujui (Verify), Tolak (wajib alasan), Suspend, Aktifkan Kembali
 - `/admin/moderation` — postingan `POSTED` terbaru + tombol Hide from Directory
 - `/admin/ai` — AI Settings & API Key Manager: Providers & Models, API Key Vault (tambah/test/toggle/reset cooldown/hapus key ber-mask), Routing & Limits (model & temperature per task type, toggle `AI_MODE`, kuota bulanan UMKM)
@@ -94,8 +94,10 @@ Akun hasil seed (mode lokal): pemilik contoh `warung-bu-sri` (verified) dan `ked
 ## Alur konten
 
 ```
-draft ──approve──▶ approved ──schedule──▶ scheduled ──worker──▶ posted / failed
-  └─ reject ─▶ archived          (Publish Now dari approved/scheduled/failed → posted)
+draft ──approve──▶ approved ──schedule──▶ scheduled ──worker claim──▶ publishing ──▶ posted
+                                               ▲                            └─ gagal & percobaan < max_retries ─▶ scheduled (backoff)
+                                               └── Retry (manual) ── failed ◀── gagal permanen (percobaan = max_retries)
+  └─ reject ─▶ archived          (Publish Now dari approved/scheduled/failed → langsung ke publishing)
 ```
 
 Validasi sebelum approve/schedule/publish: caption wajib, jam `HH:MM`, dan minimal 1 gambar (poster hasil render atau foto produk).
@@ -134,6 +136,8 @@ Admin UMKM (role `UMKM_OWNER`, header `Authorization: Bearer <token>`):
 - `GET /api/v1/admin/posts?status=`, `GET /api/v1/admin/posts/:id`, `GET /api/v1/admin/posts/:id/logs`
 - `PUT /api/v1/admin/posts/:id` — edit hook/caption/hashtags/jam/teks poster/`show_on_directory`
 - `POST /api/v1/admin/posts/:id/approve|schedule|publish|reject|regenerate|render`
+- `POST /api/v1/admin/posts/:id/retry` — post `failed` → `scheduled` (percobaan di-reset 0, worker ambil di tick berikut)
+- `GET /api/v1/admin/posts/:id/publish-logs`, `GET /api/v1/admin/publish-logs?limit=` — riwayat `social_publish_logs` (tanpa token)
 - `GET|POST /api/v1/admin/social-accounts`, `DELETE /api/v1/admin/social-accounts/:id`
 - `POST /api/v1/admin/uploads` — multipart `file`
 - `GET /umkm/:slug` (di luar `/api/v1`, port API) — HTML Open Graph + redirect ke halaman SPA
@@ -153,12 +157,25 @@ Super Admin (role `SUPER_ADMIN`, prefix `/api/v1/super`):
 - `PUT /api/v1/super/ai/providers/:id` — `{name, base_url, default_model, is_enabled, priority, timeout_ms}`
 - `POST /api/v1/super/ai/keys` — `{provider_id, label, secret}` → disimpan terenkripsi AES-256-GCM (`AI_VAULT_SECRET` / file `data/.ai_vault_secret`)
 - `POST /api/v1/super/ai/keys/:id/test|toggle|reset-cooldown`, `DELETE /api/v1/super/ai/keys/:id`
+- `GET /api/v1/super/publish/queue` — `{due, scheduled, publishing, failed_24h, posted_24h}`
+- `POST /api/v1/super/publish/run-due?limit=` — jalankan worker satu putaran manual (uji lokal tanpa nunggu cron)
+- `GET /api/v1/super/publish/logs?limit=` — log publish semua UMKM
 - `PUT /api/v1/super/ai/routing` — `{task_type, primary_provider_id, fallback_provider_id, model, temperature, max_tokens, is_active}`
 - `PUT /api/v1/super/ai/settings` — `{ai_mode: "live"|"mock", monthly_quota}` (override `.env`)
 
 Halaman `/admin/ai` (tab Providers & Models, API Key Vault, Routing & Limits) mengatur semuanya. `AiGatewayService` membaca konfigurasi DB (cache 45 detik, di-invalidate saat admin menyimpan): key `ACTIVE` di provider utama → 429/5xx/timeout → key di-`COOLDOWN` (5 menit x 2^error) lalu coba key lain → provider fallback → mock bila `ALLOW_MOCK_FALLBACK=true`. Semua perubahan tercatat di `admin_audit_logs` tanpa nilai secret.
 
 Semua perpindahan status konten tercatat di `approval_logs`; aksi admin di `admin_audit_logs`.
+
+## Auto-post scheduler & social publisher
+
+Alur: `draft → approved → scheduled → publishing → posted` (gagal → `failed` → `retry` → `scheduled`). Tabel `content_posts` menyimpan `attempts`, `max_retries`, `next_retry_at`, `idempotency_key`, `locked_at`, `posted_at`; `social_accounts` menyimpan `account_handle`, `external_account_id`, `token_encrypted` (AES-256-GCM via `AI_VAULT_SECRET`/`data/.ai_vault_secret`), `token_expires_at`, `status` (`connected|expired|disconnected`); `social_publish_logs` mencatat tiap percobaan (`attempt_no`, `status`, `request_summary`, `response_code`, `error_message`, `published_external_id`).
+
+- **Adapter** (`internal/social`): `PUBLISH_MODE=mock` (default) → `MockPublisherAdapter` (validasi caption + gambar, latensi `PUBLISH_MOCK_LATENCY_MS`, `FORCE_FAIL_RATE` untuk uji retry, id `mock-<platform>-<post>-<acak>`); `PUBLISH_MODE=meta` → `MetaGraphPublisherAdapter` (IG `/media` → `/media_publish`, FB `/photos`; token kosong/kedaluwarsa/`external_account_id` kosong → error 401/400 terkontrol, tanpa crash).
+- **Worker** (`cmd/worker`): tiap `QUEUE_POLL_SECONDS` memanggil `PublishDue` — ambil `scheduled` yang `scheduled_at <= now()`, `next_retry_at` kosong/lewat, usaha `verified`; klaim atomik `UPDATE … WHERE status='scheduled'` (rows=1) → `publishing` supaya dua worker tidak dobel; `publishing` yang lock-nya > 5 menit dipulihkan ke `scheduled`.
+- **Idempotency**: key `post-<id>-<scheduled_at>-<platform>`; kalau `social_publish_logs` sudah ada `success` untuk key itu → tidak dikirim ulang (log `skipped`, post ditandai `posted` dengan id lama). Unique index parsial di DB menjaga satu success per key.
+- **Retry**: gagal → `attempts++`, `next_retry_at = now + PUBLISH_RETRY_BASE_SECONDS × 2^(attempts-1)` (maks 1 jam); `attempts >= max_retries` → `failed` permanen + `error_message`; `Retry` manual mengembalikan ke `scheduled` dengan `attempts = 0`.
+- **Uji lokal**: `PUBLISH_MODE=mock PUBLISH_RETRY_BASE_SECONDS=1 go run ./cmd/worker` lalu approve + schedule post ke waktu lewat; atau tanpa worker: `POST /api/v1/super/publish/run-due` (admin). Simulasi gagal: `FORCE_FAIL_RATE=1`. Mode Meta butuh `PUBLIC_BASE_URL` yang bisa diakses internet (IG fetch gambar dari URL).
 
 ## Environment backend
 
@@ -169,7 +186,8 @@ Semua perpindahan status konten tercatat di `approval_logs`; aksi admin di `admi
 - `AI_VAULT_SECRET` — secret enkripsi API key AI (AES-256-GCM); kosong = dibuat file acak `data/.ai_vault_secret`
 - `ALLOW_MOCK_FALLBACK` (default `true`) — kalau semua provider AI gagal, turun ke mock terstruktur
 - `LLM_PROVIDER` (`mock` | `gemini` | `openai` | `openrouter`), `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` — `AI_MODE=live` + key terisi = panggil LLM asli (structured output JSON + validasi + retry 3x); key kosong / mode `mock` = otomatis fallback ke mock
-- `MEDIA_PROVIDER` (`mock`), `SOCIAL_DRIVER` (`dry-run`), `AUTO_POST_DRY_RUN`
+- `PUBLISH_MODE` (`mock` | `meta`, default `mock`), `PUBLISH_MOCK_LATENCY_MS` (150), `FORCE_FAIL_RATE` (0..1, khusus mock), `PUBLISH_MAX_RETRIES` (3), `PUBLISH_RETRY_BASE_SECONDS` (60), `META_GRAPH_VERSION` (`v21.0`)
+- `MEDIA_PROVIDER` (`mock`), `SOCIAL_DRIVER` (`dry-run`, alias lama → `PUBLISH_MODE=mock`), `AUTO_POST_DRY_RUN`
 - `META_*`, `IG_ACCESS_TOKEN`, `FB_PAGE_ACCESS_TOKEN`, `FB_PAGE_ID` — disiapkan untuk fase integrasi Meta
 
 ## Frontend

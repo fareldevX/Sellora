@@ -130,6 +130,8 @@ type SuperOverview struct {
 	PostsThisMonth   int `json:"posts_this_month"`
 	PostedThisMonth  int `json:"posted_this_month"`
 	PostedTotal      int `json:"posted_total"`
+	// Ringkasan antrean auto-post (Tahap 8).
+	Publish PublishQueue `json:"publish"`
 }
 
 // SuperOverview menghitung statistik platform.
@@ -163,6 +165,11 @@ func (s *Service) SuperOverview() (SuperOverview, error) {
 		}
 		*st.dest = n
 	}
+	q, err := s.PublishQueueSummary()
+	if err != nil {
+		return o, err
+	}
+	o.Publish = q
 	return o, nil
 }
 

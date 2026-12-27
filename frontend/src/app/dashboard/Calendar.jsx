@@ -4,7 +4,7 @@ import { toast } from '../../lib/toast.js'
 import { Confirm, Note, Panel, Spinner, StatusBadge } from './shared.jsx'
 import { btnDark, btnGhost, btnPrimary, input } from '../../lib/ui.js'
 
-const FILTERS = ['all', 'draft', 'approved', 'scheduled', 'posted', 'failed', 'archived']
+const FILTERS = ['all', 'draft', 'approved', 'scheduled', 'publishing', 'posted', 'failed', 'archived']
 
 function Calendar() {
   const [posts, setPosts] = useState([])
@@ -143,6 +143,14 @@ function Calendar() {
               <p className="text-xs text-violet-600">{post.hashtags}</p>
               {post.show_on_directory && <p className="text-xs font-semibold text-emerald-700">tampil di direktori publik</p>}
               {post.error_message && <p className="text-xs text-rose-600">{post.error_message}</p>}
+              {(post.attempts > 0 || post.next_retry_at || post.posted_at) && (
+                <p className="text-xs text-slate-500">
+                  {post.attempts > 0 && `percobaan ${post.attempts}/${post.max_retries || 3}`}
+                  {post.next_retry_at && ` · coba lagi ${post.next_retry_at}`}
+                  {post.posted_at && ` · tayang ${post.posted_at}`}
+                  {post.remote_post_id && ` · id ${post.remote_post_id}`}
+                </p>
+              )}
 
               {editing?.id === post.id ? (
                 <form onSubmit={saveEdit} className="space-y-2">
@@ -188,9 +196,14 @@ function Calendar() {
                       Schedule
                     </button>
                   )}
-                  {['approved', 'scheduled', 'failed'].includes(post.status) && (
+                  {['approved', 'scheduled'].includes(post.status) && (
                     <button disabled={busy} onClick={() => action(post, 'publish', 'Publish now')} className={btnPrimary}>
-                      Publish Now (Mock)
+                      Publish Now (Mock/Test)
+                    </button>
+                  )}
+                  {post.status === 'failed' && (
+                    <button disabled={busy} onClick={() => action(post, 'retry', 'Retry')} className={btnPrimary}>
+                      Retry
                     </button>
                   )}
                   {post.status !== 'posted' && post.status !== 'archived' && (

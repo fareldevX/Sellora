@@ -4,8 +4,9 @@ package models
 const (
 	StatusDraft     = "draft"
 	StatusApproved  = "approved"
-	StatusScheduled = "scheduled"
-	StatusPosted    = "posted"
+	StatusScheduled  = "scheduled"
+	StatusPublishing = "publishing"
+	StatusPosted     = "posted"
 	StatusFailed    = "failed"
 	StatusArchived  = "archived"
 )
@@ -102,6 +103,11 @@ type Post struct {
 	BadgeText    string `json:"badge_text"`
 	RemotePostID string `json:"remote_post_id"`
 	ErrorMessage string `json:"error_message"`
+	Attempts     int    `json:"attempts"`
+	MaxRetries   int    `json:"max_retries"`
+	NextRetryAt  string `json:"next_retry_at"`
+	PostedAt     string `json:"posted_at"`
+	IdempotencyKey string `json:"idempotency_key"`
 	ShowOnDirectory bool `json:"show_on_directory"`
 	HiddenFromDirectory bool `json:"hidden_from_directory"`
 	BusinessName string `json:"business_name"`
@@ -111,14 +117,32 @@ type Post struct {
 }
 
 type SocialAccount struct {
-	ID          int64  `json:"id"`
-	BusinessID  int64  `json:"business_id"`
-	Platform    string `json:"platform"`
-	AccountName string `json:"account_name"`
-	ExternalID  string `json:"external_id"`
-	Status      string `json:"status"`
-	TokenStatus string `json:"token_status"`
-	CreatedAt   string `json:"created_at"`
+	ID                int64  `json:"id"`
+	BusinessID        int64  `json:"business_id"`
+	Platform          string `json:"platform"`
+	AccountHandle     string `json:"account_handle"`
+	ExternalAccountID string `json:"external_account_id"`
+	Status            string `json:"status"`
+	TokenStatus       string `json:"token_status"`
+	TokenExpiresAt    string `json:"token_expires_at"`
+	CreatedAt         string `json:"created_at"`
+	UpdatedAt         string `json:"updated_at"`
+}
+
+// PublishLog = satu baris social_publish_logs (riwayat percobaan kirim).
+type PublishLog struct {
+	ID                  int64  `json:"id"`
+	PostID              int64  `json:"post_id"`
+	BusinessID          int64  `json:"business_id"`
+	Platform            string `json:"platform"`
+	AttemptNo           int    `json:"attempt_no"`
+	IdempotencyKey      string `json:"idempotency_key"`
+	Status              string `json:"status"`
+	RequestSummary      string `json:"request_summary"`
+	ResponseCode        int    `json:"response_code"`
+	ErrorMessage        string `json:"error_message"`
+	PublishedExternalID string `json:"published_external_id"`
+	CreatedAt           string `json:"created_at"`
 }
 
 type ApprovalLog struct {

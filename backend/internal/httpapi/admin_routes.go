@@ -3,6 +3,7 @@ package httpapi
 import (
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -272,6 +273,40 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 		return c.JSON(fiber.Map{"data": updated})
 	})
 
+	// --- auto-post (Tahap 8): retry manual + riwayat log publish ---
+	g.Post("/posts/:id/retry", func(c *fiber.Ctx) error {
+		post, err := ownPost(c, svc)
+		if err != nil {
+			return err
+		}
+		updated, err := svc.RetryPost(post.ID, actor(c))
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": updated})
+	})
+
+	g.Get("/posts/:id/publish-logs", func(c *fiber.Ctx) error {
+		post, err := ownPost(c, svc)
+		if err != nil {
+			return err
+		}
+		logs, err := svc.ListPostPublishLogs(post.ID)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": logs})
+	})
+
+	g.Get("/publish-logs", func(c *fiber.Ctx) error {
+		limit, _ := strconv.Atoi(c.Query("limit"))
+		logs, err := svc.ListPublishLogs(businessID(c), limit)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": logs})
+	})
+
 	g.Post("/posts/:id/reject", func(c *fiber.Ctx) error {
 		post, err := ownPost(c, svc)
 		if err != nil {
@@ -355,23 +390,35 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 		if err != nil {
 			return err
 		}
-		return c.JSON(fiber.Map{"data": fiber.Map{"accounts": items, "driver": cfg.SocialDriver}})
+		return c.JSON(fiber.Map{"data": fiber.Map{"accounts": items, "driver": cfg.SocialDriver, "publish_mode": cfg.PublishMode}})
 	})
 
 	g.Post("/social-accounts", func(c *fiber.Ctx) error {
 		var in struct {
-			Platform    string `json:"platform"`
-			AccountName string `json:"account_name"`
-			ExternalID  string `json:"external_id"`
-			AccessToken string `json:"access_token"`
+			Platform      string `json:"platform"`
+			AccountHandle string `json:"account_handle"`
+			AccountName   string `json:"account_name"` // alias lama
+			ExternalID    string `json:"external_account_id"`
+			LegacyExtID   string `json:"external_id"` // alias lama
+			TokenExpires  string `json:"token_expires_at"`
+			AccessToken   string `json:"access_token"`
 		}
 		if err := c.BodyParser(&in); err != nil {
 			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
 		}
+		handle := in.AccountHandle
+		if handle == "" {
+			handle = in.AccountName
+		}
+		extID := in.ExternalID
+		if extID == "" {
+			extID = in.LegacyExtID
+		}
 		account, err := svc.AddSocialAccount(businessID(c), models.SocialAccount{
-			Platform:    in.Platform,
-			AccountName: in.AccountName,
-			ExternalID:  in.ExternalID,
+			Platform:          in.Platform,
+			AccountHandle:     handle,
+			ExternalAccountID: extID,
+			TokenExpiresAt:    in.TokenExpires,
 		}, in.AccessToken)
 		if err != nil {
 			return err

@@ -10,7 +10,6 @@ import (
 
 	"sellora/api/internal/ai"
 	"sellora/api/internal/models"
-	"sellora/api/internal/social"
 )
 
 // Overview adalah ringkasan untuk halaman /dashboard.
@@ -63,17 +62,16 @@ func (s *Service) Overview(businessID int64) (Overview, error) {
 
 // ListSocialAccounts mengembalikan akun medsos milik satu usaha.
 func (s *Service) ListSocialAccounts(businessID int64) ([]models.SocialAccount, error) {
-	rows, err := s.Store.DB.Query(`SELECT id, business_id, platform, account_name, external_id, status, created_at,
-		CASE WHEN access_token != '' THEN 'tersimpan' ELSE 'mock' END
-		FROM social_accounts WHERE business_id = ? ORDER BY platform`, businessID)
+	rows, err := s.Store.DB.Query(`SELECT `+accountColumns+` FROM social_accounts
+		WHERE business_id = ? ORDER BY platform`, businessID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []models.SocialAccount{}
 	for rows.Next() {
-		var a models.SocialAccount
-		if err := rows.Scan(&a.ID, &a.BusinessID, &a.Platform, &a.AccountName, &a.ExternalID, &a.Status, &a.CreatedAt, &a.TokenStatus); err != nil {
+		a, err := s.scanAccount(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -447,55 +445,6 @@ func (s *Service) RejectPost(postID int64, actor, note string) (models.Post, err
 		return models.Post{}, err
 	}
 	if err := s.addLog(postID, actorOr(actor), post.Status, models.StatusArchived, note); err != nil {
-		return models.Post{}, err
-	}
-	return s.GetPost(postID)
-}
-
-// PublishNow mempublikasikan post sekarang juga (mock/dry-run lewat Publisher).
-func (s *Service) PublishNow(ctx context.Context, postID int64, actor string) (models.Post, error) {
-	locked, err := s.GetPost(postID)
-	if err != nil {
-		return models.Post{}, err
-	}
-	if err := s.requireVerified(locked.BusinessID); err != nil {
-		return models.Post{}, err
-	}
-	post, err := s.GetPost(postID)
-	if err != nil {
-		return models.Post{}, err
-	}
-	switch post.Status {
-	case models.StatusApproved, models.StatusScheduled, models.StatusFailed:
-	default:
-		return models.Post{}, fmt.Errorf("%w: post berstatus %s belum bisa dipublikasikan", ErrInvalid, post.Status)
-	}
-	if err := s.validateReady(post); err != nil {
-		return models.Post{}, err
-	}
-
-	token, externalID := s.socialToken(post.BusinessID, post.Platform)
-	remoteID, pubErr := s.Publisher.Publish(ctx, social.PublishRequest{
-		PostID:      post.ID,
-		Platform:    post.Platform,
-		Caption:     post.Caption + "\n\n" + post.Hashtags,
-		ImagePath:   filepath.Join(s.Cfg.DataDir, filepath.FromSlash(post.PosterPath)),
-		AccessToken: token,
-		ExternalID:  externalID,
-	})
-	if pubErr != nil {
-		if err := s.setStatus(postID, models.StatusFailed, "", pubErr.Error()); err != nil {
-			return models.Post{}, err
-		}
-		if err := s.addLog(postID, actorOr(actor), post.Status, models.StatusFailed, pubErr.Error()); err != nil {
-			return models.Post{}, err
-		}
-		return s.GetPost(postID)
-	}
-	if err := s.setStatus(postID, models.StatusPosted, remoteID, ""); err != nil {
-		return models.Post{}, err
-	}
-	if err := s.addLog(postID, actorOr(actor), post.Status, models.StatusPosted, "publish now (mock)"); err != nil {
 		return models.Post{}, err
 	}
 	return s.GetPost(postID)

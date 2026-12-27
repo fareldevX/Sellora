@@ -29,6 +29,14 @@ type Config struct {
 	MediaProvider string
 	SocialDriver  string
 	DryRun        bool
+
+	// Tahap 8: auto-post scheduler & social publisher.
+	PublishMode       string // mock | meta
+	PublishLatencyMS  int
+	ForceFailRate     float64
+	PublishMaxRetries int
+	RetryBaseSeconds  int
+	GraphVersion      string
 }
 
 func Load() Config {
@@ -55,6 +63,13 @@ func Load() Config {
 		MediaProvider: env("MEDIA_PROVIDER", "mock"),
 		SocialDriver:  env("SOCIAL_DRIVER", "dry-run"),
 		DryRun:        env("AUTO_POST_DRY_RUN", "true") == "true",
+
+		PublishMode:       env("PUBLISH_MODE", defaultPublishMode(env("SOCIAL_DRIVER", "dry-run"))),
+		PublishLatencyMS:  intEnv("PUBLISH_MOCK_LATENCY_MS", 150),
+		ForceFailRate:     floatEnv("FORCE_FAIL_RATE", 0),
+		PublishMaxRetries: intEnv("PUBLISH_MAX_RETRIES", 3),
+		RetryBaseSeconds:  intEnv("PUBLISH_RETRY_BASE_SECONDS", 60),
+		GraphVersion:      env("META_GRAPH_VERSION", "v21.0"),
 	}
 }
 
@@ -76,4 +91,19 @@ func intEnv(key string, fallback int) int {
 		return v
 	}
 	return fallback
+}
+
+func floatEnv(key string, fallback float64) float64 {
+	if v, err := strconv.ParseFloat(strings.TrimSpace(os.Getenv(key)), 64); err == nil && v >= 0 {
+		return v
+	}
+	return fallback
+}
+
+// defaultPublishMode: SOCIAL_DRIVER lama (dry-run) dipetakan ke PUBLISH_MODE=mock.
+func defaultPublishMode(driver string) string {
+	if driver == "meta" || driver == "live" {
+		return "meta"
+	}
+	return "mock"
 }

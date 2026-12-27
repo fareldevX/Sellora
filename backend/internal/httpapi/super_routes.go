@@ -21,6 +21,34 @@ func mountSuper(g fiber.Router, svc *service.Service) {
 		return c.JSON(fiber.Map{"data": overview})
 	})
 
+	// --- auto-post (Tahap 8): antrean publish + pemicu manual ---
+	g.Get("/publish/queue", func(c *fiber.Ctx) error {
+		q, err := svc.PublishQueueSummary()
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": q})
+	})
+
+	// Jalankan worker satu putaran (buat uji lokal tanpa nunggu cron).
+	g.Post("/publish/run-due", func(c *fiber.Ctx) error {
+		limit, _ := strconv.Atoi(c.Query("limit"))
+		results, err := svc.PublishDue(c.Context(), limit)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": results})
+	})
+
+	g.Get("/publish/logs", func(c *fiber.Ctx) error {
+		limit, _ := strconv.Atoi(c.Query("limit"))
+		logs, err := svc.ListPublishLogs(0, limit)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": logs})
+	})
+
 	g.Get("/businesses", func(c *fiber.Ctx) error {
 		items, err := svc.SuperBusinesses(c.Query("status"), c.Query("q"))
 		if err != nil {
