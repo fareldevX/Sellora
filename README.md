@@ -142,8 +142,8 @@ Admin UMKM (role `UMKM_OWNER`, header `Authorization: Bearer <token>`):
 - `POST /api/v1/admin/uploads` — multipart `file`
 - `GET /umkm/:slug` (di luar `/api/v1`, port API) — HTML Open Graph + redirect ke halaman SPA
 - `POST /api/v1/admin/profile/resubmit` — ajukan ulang verifikasi setelah ditolak
-- `GET /api/v1/admin/whatsapp` — link WA usaha + `mode` (`mock`/`live`) + `rate_limit_per_hour`
-- `POST /api/v1/admin/whatsapp/link` `{phone}` — minta kode verifikasi (OTP; mode mock mengembalikan `verify_code`)
+- `GET /api/v1/admin/whatsapp` — link WA usaha + `profile_phone` (nomor Profil Usaha, ternormalisasi) + `synced` + `mode` (`mock`/`live`) + `rate_limit_per_hour`
+- `POST /api/v1/admin/whatsapp/link` — minta kode verifikasi ke nomor Profil Usaha (tanpa body; `phone` diabaikan; 400 kalau profil belum punya nomor)
 - `POST /api/v1/admin/whatsapp/verify` `{code}` — verifikasi nomor
 - `PUT /api/v1/admin/whatsapp/notify` `{enabled}` — toggle notifikasi approval; `DELETE /api/v1/admin/whatsapp/link` — putuskan nomor
 - `POST /api/v1/admin/whatsapp/notify` — kirim ringkasan konten siap tinjau ke nomor terverifikasi
@@ -218,7 +218,7 @@ Tailwind v4 lewat plugin Vite (`@tailwindcss/vite`), tanpa `tailwind.config.js`.
 - Poster: teks overlay di 3 template (Minimal Clean 1:1, Bold Promo 4:5, Warm Culinary 4:5); posisi teks belum bisa di-drag manual
 - OCR menu: mock, belum LLM vision
 - Publisher: dry-run, `remote_post_id` = `dryrun-<id>`, belum panggil Meta Graph API
-- WhatsApp companion (Tahap 9): `WA_MODE=mock` default — pesan tidak terkirim ke nomor asli, `provider_message_id` palsu (`mock-wa-...`), kode OTP tampil di layar; `WA_MODE=live` butuh `WA_PHONE_ID` + `WA_TOKEN` (Cloud API). Rate limit `WA_RATE_PER_HOUR` (default 20) per UMKM per jam. Menu kiriman WA masuk `need_review` dan tidak tampil di direktori publik sampai disetujui di `/dashboard/menus`
+- WhatsApp companion (Tahap 9): `WA_MODE=mock` default — pesan tidak terkirim ke nomor asli, `provider_message_id` palsu (`mock-wa-...`), kode OTP tampil di layar; `WA_MODE=live` butuh `WA_PHONE_ID` + `WA_TOKEN` (Cloud API). Rate limit `WA_RATE_PER_HOUR` (default 20) per UMKM per jam. Menu kiriman WA masuk `need_review` dan tidak tampil di direktori publik sampai disetujui di `/dashboard/menus`. Nomor WA = `businesses.whatsapp` (Profil Usaha, dinormalisasi ke `628xx` oleh `normalizePhoneE164`); ubah nomor di profil → link WA reset ke `pending_verify` + audit `wa_link_sync`, nomor lama ditolak webhook
 - Login: token sesi sederhana di tabel `sessions`, password `sha256$salt$hex` (ganti argon2/bcrypt sebelum produksi)
 
 Cara uji end-to-end: `docs/checklist-verifikasi.md`.

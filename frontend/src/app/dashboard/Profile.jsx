@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { API_BASE, api, uploadFile } from '../../lib/api.js'
+import { normalizePhoneE164 } from '../../lib/phone.js'
 import { Note, Panel } from './shared.jsx'
 import { btnPrimary, input } from '../../lib/ui.js'
 
@@ -102,6 +103,10 @@ function Profile({ business, onSaved }) {
           <label className="text-sm">
             <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">WhatsApp</span>
             <input value={form.whatsapp ?? ''} onChange={set('whatsapp')} placeholder="081234567890" className={input} />
+            <span className="mt-1 block text-xs text-slate-500">
+              Nomor ini juga dipakai untuk integrasi WhatsApp (approval & upload menu). Format 08xx / +62 / spasi / tanda hubung
+              disimpan sebagai {normalizePhoneE164(form.whatsapp) || '628xx'}. Mengubah nomor membuat verifikasi WA perlu diulang.
+            </span>
           </label>
           <label className="text-sm">
             <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Tone of voice</span>

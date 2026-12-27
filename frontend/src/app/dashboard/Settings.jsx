@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from '../router.jsx'
 import { api } from '../../lib/api.js'
 import { toast } from '../../lib/toast.js'
 import { Confirm, Note, Panel } from './shared.jsx'
@@ -36,7 +37,8 @@ function Settings() {
   const [mode, setMode] = useState('mock')
   const [rateLimit, setRateLimit] = useState(20)
   const [logs, setLogs] = useState([])
-  const [phone, setPhone] = useState('')
+  const [profilePhone, setProfilePhone] = useState('')
+  const [synced, setSynced] = useState(false)
   const [code, setCode] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -52,6 +54,8 @@ function Settings() {
 
   const apply = useCallback(({ info, lg }) => {
     setLink(info.link ?? null)
+    setProfilePhone(info.profile_phone ?? '')
+    setSynced(Boolean(info.synced))
     setMode(info.mode ?? 'mock')
     setRateLimit(info.rate_limit_per_hour ?? 20)
     setLogs(lg ?? [])
@@ -82,12 +86,9 @@ function Settings() {
     }
   }
 
-  const requestCode = (event) => {
-    event.preventDefault()
-    return run('Minta kode verifikasi', () =>
-      api('/api/v1/admin/whatsapp/link', { method: 'POST', body: JSON.stringify({ phone }) }),
-    )
-  }
+  // Nomor diambil dari Profil UMKM; tidak ada input nomor terpisah di sini.
+  const requestCode = () =>
+    run('Minta kode verifikasi', () => api('/api/v1/admin/whatsapp/link', { method: 'POST' }))
 
   const verifyCode = (event) => {
     event.preventDefault()
@@ -125,58 +126,85 @@ function Settings() {
           {mode === 'mock' && ' Mode mock tidak mengirim pesan asli; kode verifikasi tampil di layar untuk uji lokal.'}
         </p>
 
-        {!link && (
-          <form onSubmit={requestCode} className="flex flex-col gap-2 sm:flex-row">
-            <input
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              required
-              placeholder="Nomor WhatsApp, mis. 081234567890"
-              className={input}
-            />
-            <button disabled={busy} className={btnPrimary}>
-              Minta kode verifikasi
-            </button>
-          </form>
+        <div className="mb-3 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+          <p className="text-slate-700">
+            Nomor dari Profil Usaha:{' '}
+            <span className="font-semibold text-slate-900">{profilePhone || 'belum diisi'}</span>
+          </p>
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+            {profilePhone && synced ? (
+              <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">
+                Tersinkron dengan Profil
+              </span>
+            ) : profilePhone ? (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">
+                Belum tersinkron / perlu verifikasi
+              </span>
+            ) : (
+              <span className="rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-800">
+                Profil belum punya nomor WhatsApp
+              </span>
+            )}
+            <Link href="/dashboard/profile" className="font-semibold text-violet-700 underline">
+              Ubah di Profil Usaha
+            </Link>
+          </p>
+        </div>
+
+        {!profilePhone && (
+          <p className="mb-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900">
+            Isi nomor WhatsApp di Profil Usaha dulu. Integrasi WA (verifikasi, approval, upload menu) memakai nomor yang sama
+            dengan profil, jadi tidak bisa diaktifkan tanpa nomor.
+          </p>
         )}
 
-        {link && link.status !== 'verified' && (
+        {profilePhone && (!link || link.status !== 'verified') && (
           <div className="space-y-3">
-            <p className="text-sm text-slate-700">
-              Nomor <span className="font-semibold">{link.phone_e164}</span> · status{' '}
-              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${LINK_STATUS[link.status] ?? ''}`}>
-                {LINK_LABEL[link.status] ?? link.status}
-              </span>
-            </p>
-            {link.verify_code && (
-              <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                Kode verifikasi (mode mock): <span className="font-mono font-bold tracking-widest">{link.verify_code}</span>
-              </p>
-            )}
-            <form onSubmit={verifyCode} className="flex flex-col gap-2 sm:flex-row">
-              <input
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                required
-                inputMode="numeric"
-                placeholder="6 digit kode verifikasi"
-                className={input}
-              />
-              <button disabled={busy} className={btnPrimary}>
-                Verifikasi
+            {!link && (
+              <button disabled={busy} onClick={requestCode} className={btnPrimary}>
+                Minta kode verifikasi
               </button>
-            </form>
-            <button
-              disabled={busy}
-              onClick={() => run('Minta kode baru', () => api('/api/v1/admin/whatsapp/link', { method: 'POST', body: JSON.stringify({ phone: link.phone_e164 }) }))}
-              className={btnGhost}
-            >
-              Kirim ulang kode
-            </button>
+            )}
+            {link && (
+              <>
+                <p className="text-sm text-slate-700">
+                  Nomor <span className="font-semibold">{link.phone_e164}</span> · status{' '}
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${LINK_STATUS[link.status] ?? ''}`}>
+                    {LINK_LABEL[link.status] ?? link.status}
+                  </span>
+                </p>
+                {link.verify_code ? (
+                  <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                    Kode verifikasi (mode mock):{' '}
+                    <span className="font-mono font-bold tracking-widest">{link.verify_code}</span>
+                  </p>
+                ) : (
+                  <p className="text-sm text-slate-600">
+                    Belum ada kode aktif. Kirim kode verifikasi ke nomor profil ({profilePhone}).
+                  </p>
+                )}
+                <form onSubmit={verifyCode} className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    required
+                    inputMode="numeric"
+                    placeholder="6 digit kode verifikasi"
+                    className={input}
+                  />
+                  <button disabled={busy} className={btnPrimary}>
+                    Verifikasi
+                  </button>
+                </form>
+                <button disabled={busy} onClick={requestCode} className={btnGhost}>
+                  {link.verify_code ? 'Kirim ulang kode' : 'Kirim kode verifikasi'}
+                </button>
+              </>
+            )}
           </div>
         )}
 
-        {verified && (
+        {verified && synced && (
           <div className="space-y-3">
             <p className="text-sm text-slate-700">
               Terhubung ke <span className="font-semibold">{link.phone_e164}</span> ·{' '}

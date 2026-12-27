@@ -187,3 +187,14 @@ Jalankan API dengan `WA_MODE=mock` (default). Seed usaha demo sudah punya `whats
 11. UI UMKM: `/dashboard/settings` ("Integrasi WA" di navigasi) menampilkan mode, nomor + status, form OTP, toggle notifikasi approval, tombol kirim ringkasan, tombol putuskan (dengan konfirmasi), dan 20 log terakhir. `/dashboard/menus` memberi badge "perlu ditinjau (dari WhatsApp)" + tombol Setujui menu.
 12. UI Super Admin: `/admin` panel "WhatsApp companion" (mode WA, nomor terhubung, gagal kirim 24 jam, batas per UMKM per jam, peringatan rate limit) sinkron dengan `GET /api/v1/super/overview` → `whatsapp`.
 13. RBAC: token UMKM ke `/api/v1/super/*` → 403. Tanpa overflow horizontal di 390px untuk `/dashboard/settings`, `/dashboard/menus`, `/admin`.
+
+## 13. Sinkronisasi nomor WA dengan Profil UMKM
+
+1. Helper: `normalizePhoneE164(raw, defaultCountryCode='62')` di backend (`service/whatsapp.go`, alias `normalizePhoneID`) dan frontend (`src/lib/phone.js`). `0812-3456-7890`, `+62 812…`, `62 812…`, `8123…` → `62812…`; `go test ./internal/service -run TestNormalizePhone` lolos.
+2. Profil sumber tunggal: `PUT /api/v1/admin/profile {...,"whatsapp":"0813-1111-2222"}` → respons `business.whatsapp = "6281311112222"`; `GET /api/v1/admin/whatsapp` → `profile_phone: 6281311112222`, `synced: true`, `link.phone_e164 = 6281311112222`, `link.status = pending_verify`, `verify_code` kosong (belum minta kode), `notify_approval = false`.
+3. Nomor lama ditolak: webhook dari `081234567890` setelah ganti profil → 403 "nomor WhatsApp belum terhubung".
+4. Verifikasi ulang: `POST /api/v1/admin/whatsapp/link` (tanpa body) → kode 6 digit ke nomor profil; `POST /api/v1/admin/whatsapp/verify {code}` → `verified`; webhook dari nomor baru (format `+62 813 1111 2222`) → diterima.
+5. Aktivasi diblokir saat belum verifikasi: `PUT /api/v1/admin/whatsapp/notify {enabled:true}` setelah ganti nomor tapi sebelum verify → 400 "verifikasi nomor WhatsApp di Profil Usaha dulu".
+6. Profil tanpa nomor: `PUT /api/v1/admin/profile {...,"whatsapp":""}` → link jadi `disabled`, `profile_phone: ""`, `synced: false`; `POST /api/v1/admin/whatsapp/link` → 400 "isi nomor WhatsApp di Profil Usaha dulu".
+7. Jejak perubahan: `admin_audit_logs` punya baris `action = wa_link_sync` dengan catatan `nomor WA berubah: <lama> -> <baru>`; `whatsapp_message_logs` punya baris `message_type = system`, `status = synced`, `payload_summary` berisi nomor lama → baru.
+8. UI `/dashboard/settings`: nomor profil tampil read-only + badge "Tersinkron dengan Profil" + link "Ubah di Profil Usaha"; tidak ada input nomor terpisah. Tanpa nomor profil → peringatan merah + tombol verifikasi tidak muncul. `/dashboard/profile`: input WhatsApp menampilkan hint nomor akan disimpan sebagai `628xx` dan perubahan memicu verifikasi ulang. Tanpa overflow horizontal di 390px.

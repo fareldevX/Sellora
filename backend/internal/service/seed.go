@@ -49,7 +49,7 @@ func (s *Service) EnsureDemoSeed(ctx context.Context) error {
 		Address:         "Jl. Gajah Mada No. 12, Kejambon, Tegal Timur",
 		OpenHours:       "Setiap hari 08.00 - 21.00",
 		Tone:            "santai",
-		WhatsApp:        "081234567890",
+		WhatsApp:        "6281234567890",
 		Slug:            "warung-bu-sri",
 		BrandColor:      "#4c1d95",
 		IsDirectoryVisible: true,

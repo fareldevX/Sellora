@@ -465,9 +465,14 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 
 	// --- WhatsApp approval & quick-upload companion (Tahap 9) ---
 	g.Get("/whatsapp", func(c *fiber.Ctx) error {
+		business, err := svc.GetBusiness(businessID(c))
+		if err != nil {
+			return err
+		}
+		profilePhone := service.NormalizePhoneE164(business.WhatsApp, "62")
 		link, err := svc.WALinkByBusiness(businessID(c))
 		if errors.Is(err, service.ErrNotFound) {
-			return c.JSON(fiber.Map{"data": fiber.Map{"link": nil, "mode": svc.WAModeSafe(), "rate_limit_per_hour": cfg.WARatePerHour}})
+			return c.JSON(fiber.Map{"data": fiber.Map{"link": nil, "profile_phone": profilePhone, "mode": svc.WAModeSafe(), "rate_limit_per_hour": cfg.WARatePerHour}})
 		}
 		if err != nil {
 			return err
@@ -475,17 +480,13 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 		if svc.WAModeSafe() != "mock" {
 			link.VerifyCode = ""
 		}
-		return c.JSON(fiber.Map{"data": fiber.Map{"link": link, "mode": svc.WAModeSafe(), "rate_limit_per_hour": cfg.WARatePerHour}})
+		synced := profilePhone != "" && link.PhoneE164 == profilePhone
+		return c.JSON(fiber.Map{"data": fiber.Map{"link": link, "profile_phone": profilePhone, "synced": synced, "mode": svc.WAModeSafe(), "rate_limit_per_hour": cfg.WARatePerHour}})
 	})
 
 	g.Post("/whatsapp/link", func(c *fiber.Ctx) error {
-		var in struct {
-			Phone string `json:"phone"`
-		}
-		if err := c.BodyParser(&in); err != nil {
-			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
-		}
-		link, err := svc.RequestWAOTP(c.UserContext(), businessID(c), in.Phone)
+		// Nomor diambil dari Profil UMKM (single source of truth); body phone diabaikan.
+		link, err := svc.RequestWAOTP(c.UserContext(), businessID(c))
 		if err != nil {
 			return err
 		}

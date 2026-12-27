@@ -110,14 +110,19 @@ func (s *Service) WALinkByBusiness(businessID int64) (WALink, error) {
 
 // RequestWAOTP menyimpan nomor (status pending_verify) dan mengirim kode 6 digit via WA.
 // Mode mock mengembalikan kode di respons supaya bisa diuji lokal; mode live tidak.
-func (s *Service) RequestWAOTP(ctx context.Context, businessID int64, rawPhone string) (WALink, error) {
+// RequestWAOTP memakai nomor dari Profil UMKM (single source of truth):
+// simpan sebagai pending_verify lalu kirim kode 6 digit via WA.
+func (s *Service) RequestWAOTP(ctx context.Context, businessID int64) (WALink, error) {
 	business, err := s.GetBusiness(businessID)
 	if err != nil {
 		return WALink{}, err
 	}
-	phone := normalizePhoneID(rawPhone)
+	phone := normalizePhoneE164(business.WhatsApp, "62")
+	if phone == "" {
+		return WALink{}, fmt.Errorf("%w: isi nomor WhatsApp di Profil Usaha dulu", ErrInvalid)
+	}
 	if len(phone) < 10 || len(phone) > 15 {
-		return WALink{}, fmt.Errorf("%w: nomor WhatsApp tidak valid (contoh 081234567890)", ErrInvalid)
+		return WALink{}, fmt.Errorf("%w: nomor WhatsApp di Profil Usaha tidak valid (contoh 081234567890)", ErrInvalid)
 	}
 	var otherID int64
 	_ = s.Store.DB.QueryRow(`SELECT business_id FROM whatsapp_links WHERE phone_e164 = ? AND business_id != ?`, phone, businessID).Scan(&otherID)
@@ -182,12 +187,68 @@ func (s *Service) SetWANotify(businessID int64, enabled bool) error {
 	if err != nil {
 		return err
 	}
+	if enabled {
+		business, err := s.GetBusiness(businessID)
+		if err != nil {
+			return err
+		}
+		profile := normalizePhoneE164(business.WhatsApp, "62")
+		if profile == "" {
+			return fmt.Errorf("%w: isi nomor WhatsApp di Profil Usaha dulu", ErrInvalid)
+		}
+		if link.Status != WALinkVerified || link.PhoneE164 != profile {
+			return fmt.Errorf("%w: verifikasi nomor WhatsApp di Profil Usaha dulu", ErrInvalid)
+		}
+	}
 	flag := 0
 	if enabled {
 		flag = 1
 	}
 	_, err = s.Store.DB.Exec(`UPDATE whatsapp_links SET notify_approval = ?, updated_at = ? WHERE id = ?`, flag, now(), link.ID)
 	return err
+}
+
+// SyncWALinkPhone menyelaraskan link WA dengan nomor Profil UMKM setelah profil
+// diubah. Nomor berubah -> status reset ke pending_verify (minimal verifikasi
+// ulang) dan perubahan dicatat. Nomor dikosongkan -> link disabled.
+func (s *Service) SyncWALinkPhone(businessID int64, oldRaw, newRaw string) error {
+	oldPhone := normalizePhoneE164(oldRaw, "62")
+	newPhone := normalizePhoneE164(newRaw, "62")
+	if oldPhone == newPhone {
+		return nil
+	}
+	ts := now()
+	link, err := s.WALinkByBusiness(businessID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	if newPhone == "" {
+		_, err = s.Store.DB.Exec(`UPDATE whatsapp_links SET status = ?, verify_code = '', verified_at = '', notify_approval = 0, updated_at = ? WHERE id = ?`,
+			WALinkDisabled, ts, link.ID)
+	} else {
+		// Nomor baru belum terbukti milik usaha ini: wajib verifikasi ulang.
+		_, err = s.Store.DB.Exec(`UPDATE whatsapp_links SET phone_e164 = ?, status = ?, verify_code = '', verified_at = '', notify_approval = 0, updated_at = ? WHERE id = ?`,
+			newPhone, WALinkPending, ts, link.ID)
+	}
+	if err != nil {
+		return err
+	}
+	_ = s.Audit("sistem", "wa_link_sync", "business", businessID, "", fmt.Sprintf("nomor WA berubah: %s -> %s", orDash(oldPhone), orDash(newPhone)))
+	_, _ = s.Store.DB.Exec(`INSERT INTO whatsapp_message_logs
+		(business_id, post_id, direction, provider_message_id, message_type, payload_summary, status, created_at)
+		VALUES (?, NULL, 'outbound', ?, 'system', ?, 'synced', ?)`,
+		businessID, "sync-"+strconv.FormatInt(time.Now().UnixNano(), 36), fmt.Sprintf("Nomor WhatsApp profil berubah: %s -> %s (verifikasi ulang)", orDash(oldPhone), orDash(newPhone)), ts)
+	return nil
+}
+
+func orDash(v string) string {
+	if v == "" {
+		return "-"
+	}
+	return v
 }
 
 // DisableWALink memutus nomor WA (status disabled).
@@ -512,7 +573,15 @@ func (s *Service) waLinkByPhone(phone string) (WALink, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return WALink{}, ErrNotFound
 	}
-	return l, err
+	if err != nil {
+		return WALink{}, err
+	}
+	// Nomor pengirim harus sama dengan nomor WA di Profil UMKM yang aktif.
+	business, err := s.GetBusiness(l.BusinessID)
+	if err != nil || normalizePhoneE164(business.WhatsApp, "62") != phone {
+		return WALink{}, ErrNotFound
+	}
+	return l, nil
 }
 
 // ListWALogs mengambil riwayat pesan terbaru milik satu usaha (atau semua kalau businessID 0).
@@ -631,17 +700,43 @@ func (s *Service) appURL() string {
 }
 
 // normalizePhoneID: "0812-3456-7890" / "+62 812..." -> "62812...".
-func normalizePhoneID(raw string) string {
+// normalizePhoneE164 menyeragamkan nomor ke format internasional tanpa "+"
+// (mis. 0812-3456 -> 628123456). defaultCountryCode dipakai kalau nomor lokal.
+func normalizePhoneE164(raw, defaultCountryCode string) string {
+	cc := digitsOnly(defaultCountryCode)
+	if cc == "" {
+		cc = "62"
+	}
 	digits := digitsOnly(raw)
 	if digits == "" {
 		return ""
 	}
+	if strings.HasPrefix(strings.TrimSpace(raw), "+") {
+		return digits
+	}
 	if strings.HasPrefix(digits, "0") {
-		digits = "62" + digits[1:]
-	} else if strings.HasPrefix(digits, "8") {
-		digits = "62" + digits
+		rest := strings.TrimLeft(digits, "0")
+		if rest == "" {
+			return ""
+		}
+		return cc + rest
+	}
+	if strings.HasPrefix(digits, cc) {
+		return digits
+	}
+	if strings.HasPrefix(digits, "8") {
+		return cc + digits
 	}
 	return digits
+}
+
+func normalizePhoneID(raw string) string {
+	return normalizePhoneE164(raw, "62")
+}
+
+// NormalizePhoneE164 versi ekspor untuk handler HTTP.
+func NormalizePhoneE164(raw, defaultCountryCode string) string {
+	return normalizePhoneE164(raw, defaultCountryCode)
 }
 
 func otpCode() string {

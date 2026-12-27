@@ -213,6 +213,8 @@ func (s *Service) UpdateBusiness(id int64, in models.Business) (models.Business,
 	if slug == "" {
 		slug = slugify(in.Name)
 	}
+	// Nomor WA profil = sumber tunggal untuk integrasi WA: normalisasi dulu.
+	in.WhatsApp = normalizePhoneE164(in.WhatsApp, "62")
 	show := 0
 	if in.IsDirectoryVisible {
 		show = 1
@@ -223,6 +225,10 @@ func (s *Service) UpdateBusiness(id int64, in models.Business) (models.Business,
 		in.Name, in.Category, in.City, in.Description, in.Address, in.OpenHours, in.Tone, in.WhatsApp, slug,
 		in.BrandColor, in.LogoPath, show, now(), id)
 	if err != nil {
+		return models.Business{}, err
+	}
+	// Sinkronkan link WA ke nomor profil yang baru (reset verifikasi bila berubah).
+	if err := s.SyncWALinkPhone(id, current.WhatsApp, in.WhatsApp); err != nil {
 		return models.Business{}, err
 	}
 	return s.GetBusiness(id)
