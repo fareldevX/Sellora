@@ -8,6 +8,7 @@ const NAV = [
   { href: '/dashboard/calendar', label: 'Kalender konten' },
   { href: '/dashboard/posters', label: 'Poster' },
   { href: '/dashboard/accounts', label: 'Akun medsos' },
+  { href: '/dashboard/settings', label: 'Integrasi WA' },
 ]
 
 function Layout({ path, business, onLogout, children }) {

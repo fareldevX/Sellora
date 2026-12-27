@@ -40,7 +40,7 @@ func (s *Service) PublicBusinesses(f PublicFilter) ([]PublicCard, error) {
 	query := `SELECT ` + businessColumns + `,
 		(SELECT COUNT(*) FROM content_posts cp WHERE cp.business_id = businesses.id AND ` + promoVisibleSQL + `) AS promo_count,
 		COALESCE(NULLIF(businesses.logo_path, ''), (SELECT p.photo_path FROM products p WHERE p.business_id = businesses.id
-			AND p.photo_path != '' ORDER BY p.id LIMIT 1), '') AS cover_path
+			AND p.photo_path != '' AND p.review_status = 'approved' ORDER BY p.id LIMIT 1), '') AS cover_path
 		FROM businesses WHERE is_directory_visible = 1 AND verification_status = 'verified'`
 	args := []any{}
 	if q := strings.TrimSpace(f.Q); q != "" {
@@ -148,14 +148,15 @@ func (s *Service) PublicBusinessBySlug(slug string) (PublicBusiness, error) {
 		return PublicBusiness{}, err
 	}
 	// Menu habis tetap ditampilkan dengan penanda "habis", yang tersedia naik duluan.
+	// Menu kiriman WhatsApp yang belum ditinjau (need_review) tidak tampil publik.
 	ordered := make([]models.Product, 0, len(products))
 	for _, p := range products {
-		if p.Available {
+		if p.Available && p.ReviewStatus != "need_review" {
 			ordered = append(ordered, p)
 		}
 	}
 	for _, p := range products {
-		if !p.Available {
+		if !p.Available && p.ReviewStatus != "need_review" {
 			ordered = append(ordered, p)
 		}
 	}

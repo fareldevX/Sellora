@@ -9,6 +9,7 @@ import Menus from './Menus.jsx'
 import Calendar from './Calendar.jsx'
 import Posters from './Posters.jsx'
 import Accounts from './Accounts.jsx'
+import Settings from './Settings.jsx'
 import VerifyBanner from './VerifyBanner.jsx'
 import { Note, Panel, Spinner } from './shared.jsx'
 import { btnPrimary, btnGhost, input } from '../../lib/ui.js'
@@ -20,6 +21,7 @@ const PAGES = {
   '/dashboard/calendar': Calendar,
   '/dashboard/posters': Posters,
   '/dashboard/accounts': Accounts,
+  '/dashboard/settings': Settings,
 }
 
 function Auth({ onLogin }) {

@@ -21,6 +21,7 @@ import (
 	"sellora/api/internal/render"
 	"sellora/api/internal/social"
 	"sellora/api/internal/store"
+	"sellora/api/internal/wa"
 )
 
 var (
@@ -35,6 +36,7 @@ type Service struct {
 	AI        *aiGateway
 	Renderer  render.Renderer
 	Publisher social.Publisher
+	WA        wa.Notifier
 	Logger    *log.Logger
 }
 
@@ -52,6 +54,14 @@ func New(cfg config.Config, st *store.Store, logger *log.Logger) *Service {
 			ForceFailRate: cfg.ForceFailRate,
 			GraphVersion:  cfg.GraphVersion,
 			Logger:        logger,
+		}),
+		WA: wa.New(wa.Config{
+			Mode:         cfg.WAMode,
+			LatencyMS:    cfg.WALatencyMS,
+			PhoneID:      cfg.WAPhoneID,
+			Token:        cfg.WAToken,
+			GraphVersion: cfg.WAGraphVer,
+			Logger:       logger,
 		}),
 		Logger:    logger,
 	}
@@ -162,8 +172,13 @@ func (s *Service) CreateProduct(businessID int64, in models.Product) (models.Pro
 	if in.Price < 0 {
 		return models.Product{}, fmt.Errorf("%w: price tidak boleh negatif", ErrInvalid)
 	}
-	res, err := s.Store.DB.Exec(`INSERT INTO products (business_id, name, price, description, photo_path, created_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, businessID, in.Name, in.Price, in.Description, in.PhotoPath, now())
+	// Menu dari dashboard langsung approved; menu kiriman WhatsApp masuk need_review.
+	review := "approved"
+	if in.ReviewStatus == "need_review" {
+		review = "need_review"
+	}
+	res, err := s.Store.DB.Exec(`INSERT INTO products (business_id, name, price, description, photo_path, review_status, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, businessID, in.Name, in.Price, in.Description, in.PhotoPath, review, now())
 	if err != nil {
 		return models.Product{}, err
 	}
@@ -176,12 +191,12 @@ func (s *Service) CreateProduct(businessID int64, in models.Product) (models.Pro
 	return p, nil
 }
 
-const productColumns = `id, business_id, name, price, description, photo_path, available, created_at`
+const productColumns = `id, business_id, name, price, description, photo_path, available, review_status, created_at`
 
 func (s *Service) scanProduct(row scanner) (models.Product, error) {
 	var p models.Product
 	var available int
-	if err := row.Scan(&p.ID, &p.BusinessID, &p.Name, &p.Price, &p.Description, &p.PhotoPath, &available, &p.CreatedAt); err != nil {
+	if err := row.Scan(&p.ID, &p.BusinessID, &p.Name, &p.Price, &p.Description, &p.PhotoPath, &available, &p.ReviewStatus, &p.CreatedAt); err != nil {
 		return models.Product{}, err
 	}
 	p.Available = available != 0
@@ -487,6 +502,8 @@ func (s *Service) GenerateSchedule(businessID int64, days int, platform, templat
 	}
 
 	s.logAIUsage(businessID, "schedule", true, fmt.Sprintf("%d slot", len(drafts)))
+	// Best-effort: kirim konten siap tinjau paling awal ke WhatsApp terverifikasi.
+	s.NotifyPendingApproval(context.Background(), businessID)
 	return out, nil
 }
 

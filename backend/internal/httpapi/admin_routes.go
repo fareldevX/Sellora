@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"io"
 	"path/filepath"
 	"strconv"
@@ -462,13 +463,90 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 		}})
 	})
 
-	// --- WhatsApp (stub, ditunda) ---
-	g.Post("/whatsapp/notify", func(c *fiber.Ctx) error {
-		reminder, err := svc.WhatsAppReminder(businessID(c))
+	// --- WhatsApp approval & quick-upload companion (Tahap 9) ---
+	g.Get("/whatsapp", func(c *fiber.Ctx) error {
+		link, err := svc.WALinkByBusiness(businessID(c))
+		if errors.Is(err, service.ErrNotFound) {
+			return c.JSON(fiber.Map{"data": fiber.Map{"link": nil, "mode": svc.WAModeSafe(), "rate_limit_per_hour": cfg.WARatePerHour}})
+		}
 		if err != nil {
 			return err
 		}
-		return c.JSON(fiber.Map{"data": reminder, "mock": true})
+		if svc.WAModeSafe() != "mock" {
+			link.VerifyCode = ""
+		}
+		return c.JSON(fiber.Map{"data": fiber.Map{"link": link, "mode": svc.WAModeSafe(), "rate_limit_per_hour": cfg.WARatePerHour}})
+	})
+
+	g.Post("/whatsapp/link", func(c *fiber.Ctx) error {
+		var in struct {
+			Phone string `json:"phone"`
+		}
+		if err := c.BodyParser(&in); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
+		}
+		link, err := svc.RequestWAOTP(c.UserContext(), businessID(c), in.Phone)
+		if err != nil {
+			return err
+		}
+		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": fiber.Map{"link": link, "mode": svc.WAModeSafe()}})
+	})
+
+	g.Post("/whatsapp/verify", func(c *fiber.Ctx) error {
+		var in struct {
+			Code string `json:"code"`
+		}
+		if err := c.BodyParser(&in); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
+		}
+		link, err := svc.VerifyWAOTP(businessID(c), in.Code)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": link})
+	})
+
+	g.Put("/whatsapp/notify", func(c *fiber.Ctx) error {
+		var in struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := c.BodyParser(&in); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
+		}
+		if err := svc.SetWANotify(businessID(c), in.Enabled); err != nil {
+			return err
+		}
+		link, err := svc.WALinkByBusiness(businessID(c))
+		if err != nil {
+			return err
+		}
+		link.VerifyCode = ""
+		return c.JSON(fiber.Map{"data": link})
+	})
+
+	g.Delete("/whatsapp/link", func(c *fiber.Ctx) error {
+		if err := svc.DisableWALink(businessID(c)); err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": fiber.Map{"ok": true}})
+	})
+
+	g.Get("/whatsapp/logs", func(c *fiber.Ctx) error {
+		limit, _ := strconv.Atoi(c.Query("limit", "20"))
+		logs, err := svc.ListWALogs(businessID(c), limit)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": logs})
+	})
+
+	// Kirim ringkasan konten siap tinjau ke nomor WA terverifikasi.
+	g.Post("/whatsapp/notify", func(c *fiber.Ctx) error {
+		log, err := svc.SendNextApprovalRequest(c.UserContext(), businessID(c))
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": log, "mode": svc.WAModeSafe()})
 	})
 }
 

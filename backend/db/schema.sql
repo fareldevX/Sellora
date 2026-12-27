@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS products (
   description TEXT NOT NULL DEFAULT '',
   photo_path  TEXT NOT NULL DEFAULT '',
   available   INTEGER NOT NULL DEFAULT 1,
+  -- Menu hasil kiriman WhatsApp masuk sebagai 'need_review' dulu (kontrol kualitas).
+  review_status TEXT NOT NULL DEFAULT 'approved' CHECK (review_status IN ('approved', 'need_review')),
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_products_business ON products(business_id);
@@ -225,3 +227,37 @@ CREATE TABLE IF NOT EXISTS ai_settings (
   value      TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
+
+-- Tahap 9: WhatsApp approval & quick-upload companion.
+CREATE TABLE IF NOT EXISTS whatsapp_links (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  business_id  INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  phone_e164   TEXT NOT NULL UNIQUE,
+  status       TEXT NOT NULL DEFAULT 'pending_verify'
+               CHECK (status IN ('pending_verify', 'verified', 'disabled')),
+  verify_code  TEXT NOT NULL DEFAULT '',
+  notify_approval INTEGER NOT NULL DEFAULT 1,
+  verified_at  TEXT NOT NULL DEFAULT '',
+  created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_wa_links_business ON whatsapp_links(business_id);
+
+CREATE TABLE IF NOT EXISTS whatsapp_message_logs (
+  id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  business_id         INTEGER NOT NULL DEFAULT 0,
+  post_id             INTEGER,
+  direction           TEXT NOT NULL CHECK (direction IN ('outbound', 'inbound')),
+  provider_message_id TEXT NOT NULL DEFAULT '',
+  message_type        TEXT NOT NULL DEFAULT 'system'
+                      CHECK (message_type IN ('approval_request', 'reply', 'media_menu', 'system')),
+  payload_summary     TEXT NOT NULL DEFAULT '',
+  status              TEXT NOT NULL DEFAULT 'logged',
+  created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_wa_logs_business ON whatsapp_message_logs(business_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_wa_logs_post ON whatsapp_message_logs(post_id);
+-- Idempotency: satu provider_message_id hanya diproses sekali.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wa_logs_provider_id
+  ON whatsapp_message_logs(provider_message_id)
+  WHERE provider_message_id != '';

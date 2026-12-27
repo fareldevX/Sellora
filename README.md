@@ -113,7 +113,7 @@ Publik:
 - `GET /api/v1/public/filters` — daftar `categories` dan `cities` yang tersedia di direktori
 - `GET /api/v1/public/businesses/:slug` — profil + semua menu (flag `available`) + promo tayang + `accounts` medsos
 - `GET /api/v1/public/feed?limit=12` — promo tayang lintas UMKM
-- `POST /api/v1/whatsapp/webhook` — stub ditunda
+- `POST /api/v1/whatsapp/webhook` — inbound WhatsApp: `{from, message, message_id?, media_url?, media_base64?, media_mime?}`; idempoten per `provider_message_id` (tanpa `message_id` → kunci turunan nomor+isi+menit); balasan `1`/`SETUJU`, `2`/`REGEN`, `3`/`TUNDA` untuk konten siap tinjau, atau foto+teks → menu draf `need_review`
 
 Auth:
 
@@ -142,7 +142,12 @@ Admin UMKM (role `UMKM_OWNER`, header `Authorization: Bearer <token>`):
 - `POST /api/v1/admin/uploads` — multipart `file`
 - `GET /umkm/:slug` (di luar `/api/v1`, port API) — HTML Open Graph + redirect ke halaman SPA
 - `POST /api/v1/admin/profile/resubmit` — ajukan ulang verifikasi setelah ditolak
-- `POST /api/v1/admin/whatsapp/notify` — stub ditunda
+- `GET /api/v1/admin/whatsapp` — link WA usaha + `mode` (`mock`/`live`) + `rate_limit_per_hour`
+- `POST /api/v1/admin/whatsapp/link` `{phone}` — minta kode verifikasi (OTP; mode mock mengembalikan `verify_code`)
+- `POST /api/v1/admin/whatsapp/verify` `{code}` — verifikasi nomor
+- `PUT /api/v1/admin/whatsapp/notify` `{enabled}` — toggle notifikasi approval; `DELETE /api/v1/admin/whatsapp/link` — putuskan nomor
+- `POST /api/v1/admin/whatsapp/notify` — kirim ringkasan konten siap tinjau ke nomor terverifikasi
+- `GET /api/v1/admin/whatsapp/logs?limit=` — riwayat `whatsapp_message_logs`
 
 Super Admin (role `SUPER_ADMIN`, prefix `/api/v1/super`):
 
@@ -213,7 +218,7 @@ Tailwind v4 lewat plugin Vite (`@tailwindcss/vite`), tanpa `tailwind.config.js`.
 - Poster: teks overlay di 3 template (Minimal Clean 1:1, Bold Promo 4:5, Warm Culinary 4:5); posisi teks belum bisa di-drag manual
 - OCR menu: mock, belum LLM vision
 - Publisher: dry-run, `remote_post_id` = `dryrun-<id>`, belum panggil Meta Graph API
-- WhatsApp approval bot: endpoint ada tapi ditunda sesuai fokus Dashboard Admin
+- WhatsApp companion (Tahap 9): `WA_MODE=mock` default — pesan tidak terkirim ke nomor asli, `provider_message_id` palsu (`mock-wa-...`), kode OTP tampil di layar; `WA_MODE=live` butuh `WA_PHONE_ID` + `WA_TOKEN` (Cloud API). Rate limit `WA_RATE_PER_HOUR` (default 20) per UMKM per jam. Menu kiriman WA masuk `need_review` dan tidak tampil di direktori publik sampai disetujui di `/dashboard/menus`
 - Login: token sesi sederhana di tabel `sessions`, password `sha256$salt$hex` (ganti argon2/bcrypt sebelum produksi)
 
 Cara uji end-to-end: `docs/checklist-verifikasi.md`.

@@ -37,6 +37,14 @@ type Config struct {
 	PublishMaxRetries int
 	RetryBaseSeconds  int
 	GraphVersion      string
+
+	// Tahap 9: WhatsApp approval & quick-upload companion.
+	WAMode        string // mock | live
+	WALatencyMS   int
+	WAPhoneID     string
+	WAToken       string
+	WAGraphVer    string
+	WARatePerHour int // batas pesan keluar per UMKM per jam
 }
 
 func Load() Config {
@@ -70,6 +78,13 @@ func Load() Config {
 		PublishMaxRetries: intEnv("PUBLISH_MAX_RETRIES", 3),
 		RetryBaseSeconds:  intEnv("PUBLISH_RETRY_BASE_SECONDS", 60),
 		GraphVersion:      env("META_GRAPH_VERSION", "v21.0"),
+
+		WAMode:        strings.ToLower(env("WA_MODE", "mock")),
+		WALatencyMS:   intEnv("WA_MOCK_LATENCY_MS", 80),
+		WAPhoneID:     env("WA_PHONE_NUMBER_ID", ""),
+		WAToken:       env("WA_ACCESS_TOKEN", ""),
+		WAGraphVer:    env("WA_GRAPH_VERSION", env("META_GRAPH_VERSION", "v21.0")),
+		WARatePerHour: intEnv("WA_RATE_LIMIT_PER_HOUR", 20),
 	}
 }
 

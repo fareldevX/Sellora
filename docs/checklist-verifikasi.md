@@ -169,3 +169,21 @@ Jalankan API dengan `PUBLISH_MODE=mock PUBLISH_MOCK_LATENCY_MS=50 PUBLISH_RETRY_
 8. UI UMKM: `/dashboard/accounts` tampil status koneksi akun, mode publish, riwayat 20 publish terakhir (status, kode, error, id eksternal); `/dashboard/calendar` punya filter `publishing`, tombol **Publish Now (Mock/Test)** untuk `approved`/`scheduled`, tombol **Retry** untuk `failed`, baris `percobaan X/max · coba lagi · tayang · id remote`.
 9. UI Super Admin: `/admin` panel "Antrean auto-post" (jatuh tempo, scheduled, publishing, gagal 24 jam, tayang 24 jam) sinkron dengan `GET /api/v1/super/publish/queue`; tombol "Jalankan antrean sekarang" memanggil `POST /api/v1/super/publish/run-due`.
 10. RBAC: token UMKM ke `/api/v1/super/publish/*` → 403. Tanpa overflow horizontal di lebar 390px untuk `/dashboard/accounts`, `/dashboard/calendar`, `/admin`.
+
+## 12. WhatsApp approval & quick-upload companion (Tahap 9)
+
+Jalankan API dengan `WA_MODE=mock` (default). Seed usaha demo sudah punya `whatsapp_links` terverifikasi untuk `6281234567890` (nomor `081234567890`).
+
+1. Migrasi: DB lama dibuka API → tabel `whatsapp_links` (`phone_e164, status, verify_code, notify_approval, verified_at, updated_at`) dan `whatsapp_message_logs` (`post_id, direction, provider_message_id UNIQUE, message_type, payload_summary, status`) ada; `products` punya kolom `review_status` (default `approved`).
+2. Link nomor: `GET /api/v1/admin/whatsapp` → link seed `verified` + `mode: mock`; `DELETE` lalu `POST /whatsapp/link {phone}` → `status: pending_verify` + `verify_code` 6 digit (hanya tampil di mode mock); `POST /whatsapp/verify {code}` → `verified` + `verified_at`; kode salah → 400.
+3. Approval: `POST /api/v1/admin/whatsapp/notify` → satu baris log `outbound/approval_request/sent` berisi nama menu, jadwal, potongan caption, dan perintah 1/2/3.
+4. Balas `1`/`SETUJU` lewat `POST /api/v1/whatsapp/webhook` dari `081234567890` → post jadi `scheduled`, muncul di `/dashboard/calendar`, log `inbound/reply` + `outbound/reply`; caption/poster kosong → ditolak dengan pesan alasan.
+5. Balas `2`/`REGEN` → konten dibuat ulang (kuota AI dicek; habis → ditolak, tidak ada pemakaian kuota), status kembali siap tinjau dan ringkasan baru dikirim.
+6. Balas `3`/`TUNDA` → status kembali `draft` + catatan alasan tersimpan di post (tampil di `/dashboard/calendar`).
+7. Idempotency: kirim ulang webhook dengan `message_id` sama → `action: duplikat`, status post tidak berubah, tidak ada log baru; tanpa `message_id`, kiriman kedua di menit yang sama → duplikat juga.
+8. Validasi pengirim: `from` nomor tak terhubung → 403; nomor `disabled` atau usaha `verification_status != verified` → 403 dan tidak ada perubahan data.
+9. Quick-upload: webhook `media_base64` (PNG) + teks `Bakwan goreng\nharga 1500` → file tersimpan di `data/uploads`, produk baru `review_status: need_review`, balasan berisi link `http://localhost:5173/dashboard/menus`; produk `need_review` TIDAK tampil di `GET /api/v1/public/businesses/warung-bu-sri`; setelah tombol **Setujui menu** di `/dashboard/menus` → `approved` dan tampil publik. Tidak ada publish ke IG/FB dari pesan media.
+10. Rate limit: lebih dari `WA_RATE_PER_HOUR` (default 20) outbound per UMKM per jam → pesan ditolak/ditahan, tercatat `rate_limited` di log dan dihitung di ringkasan admin.
+11. UI UMKM: `/dashboard/settings` ("Integrasi WA" di navigasi) menampilkan mode, nomor + status, form OTP, toggle notifikasi approval, tombol kirim ringkasan, tombol putuskan (dengan konfirmasi), dan 20 log terakhir. `/dashboard/menus` memberi badge "perlu ditinjau (dari WhatsApp)" + tombol Setujui menu.
+12. UI Super Admin: `/admin` panel "WhatsApp companion" (mode WA, nomor terhubung, gagal kirim 24 jam, batas per UMKM per jam, peringatan rate limit) sinkron dengan `GET /api/v1/super/overview` → `whatsapp`.
+13. RBAC: token UMKM ke `/api/v1/super/*` → 403. Tanpa overflow horizontal di 390px untuk `/dashboard/settings`, `/dashboard/menus`, `/admin`.

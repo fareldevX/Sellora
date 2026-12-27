@@ -77,6 +77,13 @@ func (s *Service) EnsureDemoSeed(ctx context.Context) error {
 	}, "tok-mock"); err != nil {
 		return err
 	}
+	// Link WhatsApp demo sudah terverifikasi (nomor sama dengan businesses.whatsapp).
+	ts := now()
+	if _, err := s.Store.DB.Exec(`INSERT OR IGNORE INTO whatsapp_links
+		(business_id, phone_e164, status, verify_code, notify_approval, verified_at, created_at, updated_at)
+		VALUES (?, ?, ?, '', 1, ?, ?, ?)`, business.ID, normalizePhoneID(business.WhatsApp), WALinkVerified, ts, ts, ts); err != nil {
+		return err
+	}
 
 	for i, menu := range menus {
 		rel := "uploads/seed-menu-" + itoa(i+1) + ".png"

@@ -69,6 +69,8 @@ type Product struct {
 	PhotoPath   string `json:"photo_path"`
 	PhotoURL    string `json:"photo_url"`
 	Available   bool   `json:"available"`
+	// approved = tampil normal; need_review = menu kiriman WhatsApp yang belum ditinjau.
+	ReviewStatus string `json:"review_status"`
 	CreatedAt   string `json:"created_at"`
 }
 

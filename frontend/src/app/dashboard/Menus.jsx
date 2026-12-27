@@ -172,12 +172,33 @@ function Menus({ business }) {
                       <p className="truncate text-sm font-semibold text-slate-900">{product.name}</p>
                       <p className="text-sm text-violet-700">{rupiah(product.price)}</p>
                       <p className="line-clamp-2 text-xs text-slate-600">{product.description}</p>
+                      {product.review_status === 'need_review' && (
+                        <p className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                          perlu ditinjau (dari WhatsApp)
+                        </p>
+                      )}
                       <p className={`mt-1 text-xs font-semibold ${product.available ? 'text-emerald-700' : 'text-rose-700'}`}>
                         {product.available ? 'tersedia' : 'habis'}
                       </p>
                     </div>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2">
+                    {product.review_status === 'need_review' && (
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          run(`Setujui menu ${product.name}`, () =>
+                            api(`/api/v1/admin/products/${product.id}`, {
+                              method: 'PUT',
+                              body: JSON.stringify({ ...product, review_status: 'approved' }),
+                            }),
+                          )
+                        }
+                        className={btnPrimary}
+                      >
+                        Setujui menu
+                      </button>
+                    )}
                     <button disabled={busy} onClick={() => generateIdea(product)} className={btnPrimary}>
                       Generate Ide dari Menu Ini
                     </button>

@@ -132,6 +132,8 @@ type SuperOverview struct {
 	PostedTotal      int `json:"posted_total"`
 	// Ringkasan antrean auto-post (Tahap 8).
 	Publish PublishQueue `json:"publish"`
+	// Ringkasan WhatsApp companion (Tahap 9).
+	WhatsApp WASummary `json:"whatsapp"`
 }
 
 // SuperOverview menghitung statistik platform.
@@ -170,6 +172,7 @@ func (s *Service) SuperOverview() (SuperOverview, error) {
 		return o, err
 	}
 	o.Publish = q
+	o.WhatsApp = s.WASummary()
 	return o, nil
 }
 

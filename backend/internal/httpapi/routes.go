@@ -219,20 +219,19 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 	mountAdmin(api.Group("/admin", requireOwner(svc)), svc, cfg)
 	mountSuper(api.Group("/super", requireSuperAdmin(svc)), svc)
 
-	// --- WhatsApp approval (stub, ditunda) ---
+	// --- WhatsApp webhook (Tahap 9): approval 1/2/3 + quick-upload media ---
+	// Payload: {from, message, message_id?, media_url?, media_base64?, media_mime?}
+	// provider_message_id (message_id) idempoten: kiriman ulang tidak diproses dua kali.
 	api.Post("/whatsapp/webhook", func(c *fiber.Ctx) error {
-		var in struct {
-			From    string `json:"from"`
-			Message string `json:"message"`
-		}
+		var in service.WAInbound
 		if err := c.BodyParser(&in); err != nil {
 			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
 		}
-		reply, err := svc.HandleWhatsAppReply(in.From, in.Message)
+		res, err := svc.HandleWAInbound(c.UserContext(), in)
 		if err != nil {
 			return err
 		}
-		return c.JSON(fiber.Map{"data": reply})
+		return c.JSON(fiber.Map{"data": res})
 	})
 
 	return app

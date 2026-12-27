@@ -105,6 +105,32 @@ function AdminOverview() {
         )}
       </Panel>
 
+      <Panel title="WhatsApp companion">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-xl border border-slate-200 p-3">
+            <p className="text-xs text-slate-500">Mode WA</p>
+            <p className="text-lg font-bold text-slate-900">{data.whatsapp?.mode ?? 'mock'}</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 p-3">
+            <p className="text-xs text-slate-500">Nomor terhubung</p>
+            <p className="text-lg font-bold text-slate-900">{data.whatsapp?.links_verified ?? 0}</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 p-3">
+            <p className="text-xs text-slate-500">Gagal kirim 24 jam</p>
+            <p className="text-lg font-bold text-slate-900">{data.whatsapp?.failed_24h ?? 0}</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 p-3">
+            <p className="text-xs text-slate-500">Batas / UMKM / jam</p>
+            <p className="text-lg font-bold text-slate-900">{data.whatsapp?.rate_limit_per_hour ?? 20}</p>
+          </div>
+        </div>
+        {(data.whatsapp?.rate_limited_24h ?? 0) > 0 && (
+          <p className="mt-2 text-xs font-semibold text-amber-700">
+            {data.whatsapp.rate_limited_24h} pesan tertahan rate limit 24 jam terakhir (indikasi spam atau loop webhook).
+          </p>
+        )}
+      </Panel>
+
       <Panel title="Aktivitas admin terbaru">
         {logs.length === 0 ? (
           <p className="text-sm text-slate-500">Belum ada aksi tercatat.</p>

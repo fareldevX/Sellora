@@ -250,8 +250,12 @@ func (s *Service) UpdateProduct(id int64, in models.Product) (models.Product, er
 	if in.Available {
 		available = 1
 	}
+	review := current.ReviewStatus
+	if in.ReviewStatus == "approved" || in.ReviewStatus == "need_review" {
+		review = in.ReviewStatus
+	}
 	_, err = s.Store.DB.Exec(`UPDATE products SET name = ?, price = ?, description = ?, photo_path = ?,
-		available = ? WHERE id = ?`, in.Name, in.Price, in.Description, photo, available, id)
+		available = ?, review_status = ? WHERE id = ?`, in.Name, in.Price, in.Description, photo, available, review, id)
 	if err != nil {
 		return models.Product{}, err
 	}

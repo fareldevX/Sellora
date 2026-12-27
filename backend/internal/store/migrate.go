@@ -16,6 +16,10 @@ import (
 // penuh tiap tabel, aman karena barisnya sedikit; pindah ke ALTER TABLE kalau
 // tabel sudah besar.
 func migrate(conn *sql.DB, dbPath string) error {
+	// products dapat kolom review_status (menu dari WhatsApp masuk 'need_review').
+	if err := rebuild(conn, "products", "products_new", nil); err != nil {
+		return err
+	}
 	if err := rebuild(conn, "content_posts", "content_posts_new", nil); err != nil {
 		return err
 	}
