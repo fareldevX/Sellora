@@ -1,19 +1,34 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api.js'
 import { Link } from '../router.jsx'
-import { Panel } from '../dashboard/shared.jsx'
 
 const CARDS = [
-  { key: 'total_businesses', label: 'Total UMKM' },
-  { key: 'pending', label: 'Menunggu verifikasi' },
-  { key: 'verified', label: 'Terverifikasi' },
-  { key: 'rejected', label: 'Ditolak' },
-  { key: 'suspended', label: 'Disuspend' },
-  { key: 'total_menus', label: 'Total menu' },
-  { key: 'posts_this_month', label: 'Konten dibuat bulan ini' },
-  { key: 'posted_this_month', label: 'Konten tayang bulan ini' },
-  { key: 'posted_total', label: 'Total konten POSTED' },
+  { key: 'total_businesses', label: 'Total UMKM', icon: 'store', group: 'Ekosistem usaha' },
+  { key: 'pending', label: 'Menunggu verifikasi', icon: 'clock', group: 'Ekosistem usaha', highlight: true },
+  { key: 'verified', label: 'Terverifikasi', icon: 'check', group: 'Ekosistem usaha' },
+  { key: 'rejected', label: 'Ditolak', icon: 'close', group: 'Ekosistem usaha' },
+  { key: 'suspended', label: 'Disuspend', icon: 'pause', group: 'Ekosistem usaha' },
+  { key: 'total_menus', label: 'Total menu', icon: 'menu', group: 'Aktivitas konten' },
+  { key: 'posts_this_month', label: 'Konten dibuat bulan ini', icon: 'edit', group: 'Aktivitas konten' },
+  { key: 'posted_this_month', label: 'Konten tayang bulan ini', icon: 'send', group: 'Aktivitas konten' },
+  { key: 'posted_total', label: 'Total konten tayang', icon: 'stack', group: 'Aktivitas konten' },
 ]
+
+const ICONS = {
+  store: <><path d="M4 10v9.5h16V10M3 10l1.5-5h15L21 10" /><path d="M3 10a2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 3 0" /></>,
+  clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></>,
+  check: <><circle cx="12" cy="12" r="8.5" /><path d="m8 12 2.5 2.5L16 9" /></>,
+  close: <><circle cx="12" cy="12" r="8.5" /><path d="m9 9 6 6m0-6-6 6" /></>,
+  pause: <><circle cx="12" cy="12" r="8.5" /><path d="M10 9v6m4-6v6" /></>,
+  menu: <><path d="M5 6h14M5 12h14M5 18h14" /><circle cx="3.5" cy="6" r=".5" fill="currentColor" /><circle cx="3.5" cy="12" r=".5" fill="currentColor" /><circle cx="3.5" cy="18" r=".5" fill="currentColor" /></>,
+  edit: <><path d="M4 20h4l10.5-10.5a2.8 2.8 0 0 0-4-4L4 16v4Z" /><path d="m13 7 4 4" /></>,
+  send: <><path d="m21 3-7.5 18-3.8-7.7L2 9.5 21 3Z" /><path d="M9.7 13.3 14 9" /></>,
+  stack: <><rect x="4" y="4" width="13" height="13" rx="2" /><path d="M8 20h10a2 2 0 0 0 2-2V8" /></>,
+}
+
+function MetricIcon({ name, className = '' }) {
+  return <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[name]}</svg>
+}
 
 function AdminOverview() {
   const [data, setData] = useState(null)
@@ -34,49 +49,115 @@ function AdminOverview() {
     }
   }, [])
 
-  if (error) return <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>
-  if (!data) return <p className="text-sm text-slate-500">Memuat ringkasan platform…</p>
+  if (error) {
+    return <p role="alert" className="rounded-sl-md border border-sl-error/30 bg-sl-error/10 px-4 py-3 font-sl-body text-sl-body text-sl-error">{error}</p>
+  }
+  if (!data) {
+    return <div className="rounded-sl-lg border border-sl-border bg-sl-surface p-6 font-sl-body text-sl-body text-sl-muted">Memuat ringkasan platform…</div>
+  }
+
+  const businessCards = CARDS.filter((card) => card.group === 'Ekosistem usaha')
+  const contentCards = CARDS.filter((card) => card.group === 'Aktivitas konten')
 
   return (
-    <>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {CARDS.map((card) => (
-          <div key={card.key} className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{card.label}</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{data[card.key] ?? 0}</p>
+    <div className="space-y-6">
+      <section className="overflow-hidden rounded-sl-lg border border-sl-primary/20 bg-sl-surface shadow-[0_8px_30px_rgba(11,16,32,0.04)]">
+        <div className="flex flex-wrap items-center justify-between gap-4 bg-sl-dawn/40 px-5 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <span className="grid h-11 w-11 place-items-center rounded-sl-md bg-sl-primary text-sl-on-primary">
+              <MetricIcon name="store" className="h-5 w-5" />
+            </span>
+            <div>
+              <h2 className="font-sl-display text-sl-title font-bold text-sl-on-surface">Ekosistem usaha</h2>
+              <p className="font-sl-body text-sl-label text-sl-muted">Status dan pertumbuhan UMKM terdaftar</p>
+            </div>
           </div>
-        ))}
-      </div>
+          <Link href="/admin/umkm" className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-sl-primary/35 bg-sl-surface px-4 font-sl-body text-sl-label font-semibold text-sl-on-surface transition-colors hover:bg-sl-dawn/70">
+            Kelola UMKM <span className="text-sl-primary" aria-hidden="true">→</span>
+          </Link>
+        </div>
+        <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 sm:p-5 xl:grid-cols-5">
+          {businessCards.map((card) => (
+            <div key={card.key} className={`rounded-sl-md border p-4 ${card.highlight && data[card.key] > 0 ? 'border-sl-primary/35 bg-sl-dawn/35' : 'border-sl-border bg-sl-surface'}`}>
+              <div className="flex items-start justify-between gap-2">
+                <span className={`grid h-9 w-9 place-items-center rounded-sl-md ${card.highlight && data[card.key] > 0 ? 'bg-sl-primary text-sl-on-primary' : 'bg-sl-neutral text-sl-muted'}`}>
+                  <MetricIcon name={card.icon} className="h-[18px] w-[18px]" />
+                </span>
+                {card.highlight && data[card.key] > 0 && <span className="mt-1 h-2 w-2 rounded-full bg-sl-primary" aria-label="Perlu ditinjau" />}
+              </div>
+              <p className="mt-4 font-sl-display text-[28px] font-extrabold leading-none text-sl-on-surface">{data[card.key] ?? 0}</p>
+              <p className="mt-2 font-sl-body text-[13px] font-semibold leading-snug text-sl-muted">{card.label}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-sl-lg border border-sl-border bg-sl-surface shadow-[0_8px_30px_rgba(11,16,32,0.04)]">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-sl-border px-5 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <span className="grid h-10 w-10 place-items-center rounded-sl-md bg-sl-neutral text-sl-primary"><MetricIcon name="edit" className="h-5 w-5" /></span>
+            <div>
+              <h2 className="font-sl-display text-sl-title font-bold">Aktivitas konten</h2>
+              <p className="font-sl-body text-sl-label text-sl-muted">Ringkasan penerbitan di platform</p>
+            </div>
+          </div>
+          <Link href="/admin/moderation" className="font-sl-body text-sl-label font-semibold text-sl-primary hover:underline">Buka moderasi →</Link>
+        </div>
+        <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:p-5">
+          {contentCards.map((card) => (
+            <div key={card.key} className="flex items-center gap-3 rounded-sl-md border border-sl-border bg-sl-neutral/40 p-4">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-sl-md bg-sl-surface text-sl-primary"><MetricIcon name={card.icon} className="h-[18px] w-[18px]" /></span>
+              <div className="min-w-0">
+                <p className="font-sl-display text-2xl font-extrabold leading-none">{data[card.key] ?? 0}</p>
+                <p className="mt-1.5 font-sl-body text-[12px] font-semibold leading-snug text-sl-muted">{card.label}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {data.pending > 0 && (
-        <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Ada {data.pending} pendaftar menunggu verifikasi.{' '}
-          <Link href="/admin/umkm" className="font-semibold underline">
-            Buka daftar pendaftar
-          </Link>
-        </p>
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-sl-lg border border-sl-primary/30 bg-sl-dawn/35 px-5 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-sl-primary text-sl-on-primary"><MetricIcon name="clock" className="h-5 w-5" /></span>
+            <div>
+              <p className="font-sl-body text-sl-label font-bold">Ada {data.pending} pendaftar menunggu verifikasi</p>
+              <p className="font-sl-body text-[13px] text-sl-muted">Tinjau data usaha untuk menjaga kualitas direktori.</p>
+            </div>
+          </div>
+          <Link href="/admin/umkm" className="inline-flex min-h-[40px] items-center justify-center rounded-full bg-sl-primary px-4 font-sl-body text-sl-label font-semibold text-sl-on-primary hover:opacity-90">Tinjau pendaftar <span className="ml-2" aria-hidden="true">→</span></Link>
+        </section>
       )}
 
-      <Panel title="Aktivitas admin terbaru">
+      <section className="rounded-sl-lg border border-sl-border bg-sl-surface p-5 shadow-[0_8px_30px_rgba(11,16,32,0.04)] sm:p-6">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <p className="font-sl-body text-[11px] font-bold uppercase tracking-[0.15em] text-sl-primary">Audit trail</p>
+            <h2 className="mt-1 font-sl-display text-sl-title font-bold">Aktivitas admin terbaru</h2>
+          </div>
+          <span className="hidden rounded-full border border-sl-border bg-sl-neutral px-3 py-1 font-sl-body text-[12px] font-semibold text-sl-muted sm:inline-flex">10 aktivitas terakhir</span>
+        </div>
         {logs.length === 0 ? (
-          <p className="text-sm text-slate-500">Belum ada aksi tercatat.</p>
+          <p className="rounded-sl-md border border-dashed border-sl-border px-4 py-6 text-center font-sl-body text-sl-label text-sl-muted">Belum ada aksi tercatat.</p>
         ) : (
-          <ul className="space-y-2">
+          <ol className="space-y-2">
             {logs.map((log) => (
-              <li key={log.id} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
-                <p className="font-semibold text-slate-900">
-                  {log.action} · {log.target_name || `${log.target_type} #${log.target_id}`}
-                </p>
-                <p className="text-xs text-slate-500">
-                  {log.actor} · {log.created_at}
-                  {log.note ? ` · ${log.note}` : ''}
-                </p>
+              <li key={log.id} className="flex gap-3 rounded-sl-md border border-sl-border bg-sl-neutral/30 px-3.5 py-3 sm:px-4">
+                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-sl-primary" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="break-words font-sl-body text-sl-label font-semibold text-sl-on-surface">
+                    {log.action} <span className="px-1 text-sl-muted">·</span> {log.target_name || `${log.target_type} #${log.target_id}`}
+                  </p>
+                  <p className="mt-1 break-words font-sl-body text-[12px] text-sl-muted">
+                    {log.actor} · {log.created_at}{log.note ? ` · ${log.note}` : ''}
+                  </p>
+                </div>
               </li>
             ))}
-          </ul>
+          </ol>
         )}
-      </Panel>
-    </>
+      </section>
+    </div>
   )
 }
 

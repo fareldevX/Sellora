@@ -5,10 +5,10 @@ import { navigate } from '../router.js'
 import { Link } from '../router.jsx'
 import {
   IconBarChart,
+  IconCalendar,
   IconClock,
   IconSparkle,
   IconTaskAlt,
-  IconTrendUp,
 } from './ui/DashIcons.jsx'
 import {
   DashConfirm,
@@ -23,10 +23,22 @@ import {
 } from './ui/DashPrimitives.jsx'
 
 const CARDS = [
-  { key: 'total_menus', label: 'Total Menu', href: '/dashboard/menus', hint: 'Menu terdaftar' },
-  { key: 'draft_count', label: 'Draft Menunggu Review', href: '/dashboard/calendar', hint: 'Butuh persetujuan' },
-  { key: 'today_schedule', label: 'Jadwal Hari Ini', href: '/dashboard/calendar', hint: 'Terjadwal WIB' },
-  { key: 'posted_count', label: 'Konten Tayang', href: '/dashboard/calendar', hint: 'Sudah dipublikasi' },
+  {
+    key: 'total_menus', label: 'Total Menu', href: '/dashboard/menus', hint: 'Menu terdaftar', Icon: IconBarChart,
+    tile: 'bg-sl-dawn/55 text-sl-primary',
+  },
+  {
+    key: 'draft_count', label: 'Draft Menunggu Review', href: '/dashboard/calendar', hint: 'Butuh persetujuan', Icon: IconClock,
+    tile: 'bg-sl-warning/20 text-sl-on-warning',
+  },
+  {
+    key: 'today_schedule', label: 'Jadwal Hari Ini', href: '/dashboard/calendar', hint: 'Terjadwal WIB', Icon: IconCalendar,
+    tile: 'bg-sl-agent/10 text-sl-agent',
+  },
+  {
+    key: 'posted_count', label: 'Konten Tayang', href: '/dashboard/calendar', hint: 'Sudah dipublikasi', Icon: IconTaskAlt,
+    tile: 'bg-sl-success/10 text-sl-success',
+  },
 ]
 
 function timeGreeting() {
@@ -184,6 +196,115 @@ function Overview({
         </Link>
       </header>
 
+      {/* Statistik utama tepat setelah header dashboard */}
+      <section aria-labelledby="heading-ringkasan" className="flex flex-col gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-4 items-stretch">
+          {CARDS.map((card) => (
+            <Link
+              key={card.key}
+              href={card.href}
+              className="h-full bg-sl-surface rounded-sl-lg p-5 border border-sl-border shadow-[0_12px_40px_rgba(11,16,32,0.05)] flex flex-col justify-between gap-3 hover:-translate-y-0.5 hover:shadow-[0_16px_44px_rgba(11,16,32,0.09)] transition-all"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-sl-body text-sl-label font-semibold text-sl-muted">{card.label}</span>
+                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-sl-md ${card.tile}`}>
+                  <card.Icon className="h-[18px] w-[18px]" />
+                </span>
+              </div>
+              <p className="font-sl-number text-[28px] font-semibold text-sl-on-surface tabular-nums">
+                {data[card.key] ?? 0}
+              </p>
+              <p className="font-sl-body text-sl-label text-sl-muted">{card.hint}</p>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      {/* Kuota AI & Koneksi Media Sosial */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <DashPanel
+          title={
+            <span className="flex items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-sl-md bg-sl-dawn text-sl-primary">
+                <IconSparkle className="h-5 w-5" />
+              </span>
+              <span>Kuota AI Bulan Ini</span>
+            </span>
+          }
+          subtitle={`Mode aktif: ${data.ai_mode ?? 'mock'} · Reset tiap awal bulan`}
+          className="border-sl-primary/25 bg-gradient-to-br from-sl-surface via-sl-surface to-sl-dawn/30"
+        >
+          <p className="font-sl-number text-[28px] font-semibold text-sl-on-surface tabular-nums">
+            {data.ai_left ?? 0}{' '}
+            <span className="font-sl-body text-sl-label font-semibold text-sl-muted">
+              sisa dari {data.ai_quota ?? 30} generate
+            </span>
+          </p>
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-sl-neutral border border-sl-border">
+            <div
+              className="h-full rounded-full bg-sl-primary transition-all duration-300"
+              style={{
+                width: `${Math.min(100, ((data.ai_used ?? 0) / Math.max(1, data.ai_quota ?? 30)) * 100)}%`,
+              }}
+            />
+          </div>
+          <p className="font-sl-body text-sl-label text-sl-muted">
+            Terpakai {data.ai_used ?? 0} generate bulan ini.
+          </p>
+        </DashPanel>
+
+        <DashPanel
+          title={
+            <span className="flex items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-sl-md bg-sl-agent/10 text-sl-agent">
+                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="6" cy="12" r="2.5" />
+                  <circle cx="18" cy="6" r="2.5" />
+                  <circle cx="18" cy="18" r="2.5" />
+                  <path d="m8.2 10.8 7.5-3.6M8.2 13.2l7.5 3.6" />
+                </svg>
+              </span>
+              <span>Koneksi Media Sosial</span>
+            </span>
+          }
+          subtitle={`Driver publikasi: ${data.social_driver || 'dry-run'}`}
+          className="border-sl-agent/25 bg-gradient-to-br from-sl-surface via-sl-surface to-sl-agent/5"
+          action={
+            <Link href="/dashboard/accounts" className="font-sl-body text-sl-label font-semibold text-sl-primary hover:underline">
+              Atur akun
+            </Link>
+          }
+        >
+          {(data.accounts ?? []).length === 0 ? (
+            <p className="font-sl-body text-sl-body text-sl-muted">
+              Belum ada akun terhubung.{' '}
+              <Link href="/dashboard/accounts" className="font-semibold text-sl-primary underline">
+                Tambah akun
+              </Link>
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {data.accounts.map((account) => (
+                <li
+                  key={account.id}
+                  className="flex items-center justify-between gap-2 rounded-sl-md border border-sl-border bg-sl-neutral/50 px-3.5 py-2.5"
+                >
+                  <span className="font-sl-body text-sl-body font-semibold text-sl-on-surface capitalize">
+                    {account.platform} · {account.account_name || account.external_id}
+                  </span>
+                  <span className="rounded-full bg-sl-success/10 px-2.5 py-1 font-sl-body text-[12px] font-semibold text-sl-success">
+                    {account.status}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="font-sl-body text-[12px] text-sl-muted">
+            Mode saat ini {data.social_driver}: publish mencatat remote ID simulasi tanpa memanggil Meta API.
+          </p>
+        </DashPanel>
+      </div>
+
       {/* 1. ANTREAN PERSETUJUAN (POSISI PALING ATAS) */}
       <section aria-labelledby="heading-antrean" className="flex flex-col gap-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -299,35 +420,10 @@ function Overview({
         )}
       </section>
 
-      {/* 2. KARTU RINGKASAN (4 METRIK UTAMA + PEMBUKUAN) */}
-      <section aria-labelledby="heading-ringkasan" className="flex flex-col gap-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <h2 id="heading-ringkasan" className="font-sl-display text-sl-title font-bold text-sl-on-surface">
-            Ringkasan Toko
-          </h2>
-          <span className="font-sl-body text-sl-label text-sl-muted">Data langsung dari database</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
-          {CARDS.map((card) => (
-            <Link
-              key={card.key}
-              href={card.href}
-              className="h-full bg-sl-surface rounded-sl-lg p-5 border border-sl-border shadow-[0_12px_40px_rgba(11,16,32,0.05)] flex flex-col justify-between gap-2 hover:border-sl-primary/60 transition-colors"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-sl-body text-sl-label font-semibold text-sl-muted">{card.label}</span>
-                <IconTrendUp className="w-4 h-4 text-sl-success" />
-              </div>
-              <p className="font-sl-number text-[28px] font-semibold text-sl-on-surface tabular-nums">
-                {data[card.key] ?? 0}
-              </p>
-              <p className="font-sl-body text-sl-label text-sl-muted">{card.hint}</p>
-            </Link>
-          ))}
-        </div>
-
-        {ledgerSummary && ledgerSummary.transaction_count > 0 && (
+      {/* Ringkasan keuangan tambahan */}
+      {ledgerSummary && ledgerSummary.transaction_count > 0 && (
+        <section aria-labelledby="heading-ringkasan-keuangan" className="flex flex-col gap-3.5">
+          <h2 id="heading-ringkasan-keuangan" className="font-sl-display text-sl-title font-bold text-sl-on-surface">Ringkasan Pembukuan</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch">
             <Link
               href="/dashboard/reports"
@@ -364,72 +460,8 @@ function Overview({
               <span className="font-sl-body text-[12px] text-sl-muted">Rekonsiliasi mutasi vs penjualan</span>
             </Link>
           </div>
-        )}
-      </section>
-
-      {/* Kuota AI & Koneksi Media Sosial */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <DashPanel
-          title={`Kuota AI Bulan Ini`}
-          subtitle={`Mode aktif: ${data.ai_mode ?? 'mock'} · Reset tiap awal bulan`}
-        >
-          <p className="font-sl-number text-[28px] font-semibold text-sl-on-surface tabular-nums">
-            {data.ai_left ?? 0}{' '}
-            <span className="font-sl-body text-sl-label font-semibold text-sl-muted">
-              sisa dari {data.ai_quota ?? 30} generate
-            </span>
-          </p>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-sl-neutral border border-sl-border">
-            <div
-              className="h-full rounded-full bg-sl-primary transition-all duration-300"
-              style={{
-                width: `${Math.min(100, ((data.ai_used ?? 0) / Math.max(1, data.ai_quota ?? 30)) * 100)}%`,
-              }}
-            />
-          </div>
-          <p className="font-sl-body text-sl-label text-sl-muted">
-            Terpakai {data.ai_used ?? 0} generate bulan ini.
-          </p>
-        </DashPanel>
-
-        <DashPanel
-          title="Koneksi Media Sosial"
-          subtitle={`Driver publikasi: ${data.social_driver || 'dry-run'}`}
-          action={
-            <Link href="/dashboard/accounts" className="font-sl-body text-sl-label font-semibold text-sl-primary hover:underline">
-              Atur akun
-            </Link>
-          }
-        >
-          {(data.accounts ?? []).length === 0 ? (
-            <p className="font-sl-body text-sl-body text-sl-muted">
-              Belum ada akun terhubung.{' '}
-              <Link href="/dashboard/accounts" className="font-semibold text-sl-primary underline">
-                Tambah akun
-              </Link>
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {data.accounts.map((account) => (
-                <li
-                  key={account.id}
-                  className="flex items-center justify-between gap-2 rounded-sl-md border border-sl-border bg-sl-neutral/50 px-3.5 py-2.5"
-                >
-                  <span className="font-sl-body text-sl-body font-semibold text-sl-on-surface capitalize">
-                    {account.platform} · {account.account_name || account.external_id}
-                  </span>
-                  <span className="font-sl-body text-sl-label font-semibold text-sl-success">
-                    {account.status}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="font-sl-body text-[12px] text-sl-muted">
-            Mode saat ini {data.social_driver}: publish mencatat remote ID simulasi tanpa memanggil Meta API.
-          </p>
-        </DashPanel>
-      </div>
+        </section>
+      )}
 
       {/* 3. KARTU REKOMENDASI PROMOSI */}
       <section aria-labelledby="heading-rekomendasi" className="flex flex-col gap-3.5">

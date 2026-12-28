@@ -74,9 +74,6 @@ function Auth({ onLogin }) {
             </span>
             <span className="font-sl-display text-sl-title font-bold text-sl-on-surface">Sellora</span>
           </Link>
-          <Link href="/umkm" className="font-sl-body text-sl-label font-semibold text-sl-muted hover:text-sl-primary">
-            Direktori UMKM →
-          </Link>
         </div>
 
         <div>
@@ -90,18 +87,6 @@ function Auth({ onLogin }) {
 
         <DashPanel
           title={mode === 'login' ? 'Login' : 'Registrasi UMKM'}
-          action={
-            <button
-              type="button"
-              onClick={() => {
-                setMode(mode === 'login' ? 'register' : 'login')
-                setNote('')
-              }}
-              className="font-sl-body text-sl-label font-semibold text-sl-primary hover:underline cursor-pointer"
-            >
-              {mode === 'login' ? 'Belum punya akun? Daftar' : 'Sudah punya akun? Masuk'}
-            </button>
-          }
         >
           <form onSubmit={submit} className="space-y-3">
             {mode === 'register' && (
@@ -129,16 +114,63 @@ function Auth({ onLogin }) {
           {busy && <DashSpinner label="Menghubungi server…" />}
           <DashNote text={note} tone="error" />
 
-          <p className="font-sl-body text-sl-label text-sl-muted">
-            {mode === 'login'
-              ? 'Akun contoh hasil seed: slug warung-bu-sri, password demo123. Pengelola platform masuk lewat halaman /admin.'
-              : 'Usaha baru berstatus PENDING: bisa isi profil & menu, tapi belum tampil di direktori sampai diverifikasi admin.'}
-          </p>
+          {mode === 'login' ? (
+            <div className="rounded-sl-md border border-sl-border bg-sl-neutral/55 px-4 py-3">
+              <p className="font-sl-body text-sl-label font-semibold text-sl-on-surface">Akun demo</p>
+              <p className="mt-1 font-sl-body text-sl-label text-sl-muted">
+                Slug: <span className="font-semibold text-sl-on-surface">warung-bu-sri</span>
+                <span className="mx-2" aria-hidden="true">•</span>
+                Password: <span className="font-semibold text-sl-on-surface">demo123</span>
+              </p>
+              <p className="mt-1 font-sl-body text-[13px] text-sl-muted">
+                Pengelola platform dapat masuk melalui halaman <span className="font-semibold">/admin</span>.
+              </p>
+            </div>
+          ) : (
+            <div role="note" className="flex gap-3 rounded-sl-md border border-sl-primary/30 bg-sl-dawn/35 px-4 py-3">
+              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-sl-primary/40 bg-sl-surface font-sl-display text-[13px] font-bold text-sl-primary" aria-hidden="true">
+                i
+              </span>
+              <div>
+                <p className="font-sl-body text-sl-label font-semibold text-sl-on-surface">Informasi verifikasi</p>
+                <p className="mt-1 font-sl-body text-sl-label text-sl-muted">
+                  Usaha baru berstatus PENDING. Profil dan menu bisa diisi, tetapi usaha baru tampil di direktori setelah diverifikasi admin.
+                </p>
+              </div>
+            </div>
+          )}
 
           <button type="button" onClick={() => navigate('/admin')} className={`w-full ${dashBtnGhost}`}>
             Masuk sebagai Super Admin
           </button>
+
+          <div className="border-t border-sl-border pt-3 text-center">
+            <span className="font-sl-body text-sl-label text-sl-muted">
+              {mode === 'login' ? 'Belum punya akun?' : 'Sudah punya akun?'}{' '}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setMode(mode === 'login' ? 'register' : 'login')
+                setNote('')
+              }}
+              className="font-sl-body text-sl-label font-semibold text-sl-primary hover:underline cursor-pointer"
+            >
+              {mode === 'login' ? 'Daftar' : 'Masuk'}
+            </button>
+          </div>
         </DashPanel>
+
+        <Link
+          href="/umkm"
+          className="group flex items-center justify-between rounded-sl-md border border-sl-border/80 bg-sl-surface/70 px-4 py-3 transition-colors hover:border-sl-primary/50 hover:bg-sl-surface"
+        >
+          <span>
+            <span className="block font-sl-body text-sl-label font-semibold text-sl-on-surface">Jelajahi direktori UMKM</span>
+            <span className="mt-0.5 block font-sl-body text-[13px] text-sl-muted">Temukan usaha dan promo lokal</span>
+          </span>
+          <span className="font-sl-body text-sl-label font-semibold text-sl-primary transition-transform group-hover:translate-x-0.5" aria-hidden="true">→</span>
+        </Link>
       </div>
     </div>
   )

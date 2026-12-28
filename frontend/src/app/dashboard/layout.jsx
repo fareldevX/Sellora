@@ -11,7 +11,6 @@ import {
   IconDashboard,
   IconExternal,
   IconHome,
-  IconInfo,
   IconLogout,
   IconPause,
   IconPlay,
@@ -131,7 +130,6 @@ function AgentActivityBody({
   onTogglePause,
   agentLogs = [],
   agentStep = 0,
-  isMockMode = true,
 }) {
   return (
     <div className="flex flex-col justify-between gap-6 flex-1">
@@ -139,12 +137,7 @@ function AgentActivityBody({
         <AgentStepper stepIndex={agentStep} />
 
         <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-sl-body text-sl-label font-semibold text-sl-muted">Log Langkah</h3>
-            {isMockMode && (
-              <span className="font-sl-body text-[12px] text-sl-muted">Mode simulasi</span>
-            )}
-          </div>
+          <h3 className="font-sl-body text-sl-label font-semibold text-sl-muted">Log Langkah</h3>
 
           {agentLogs.length === 0 ? (
             <div className="rounded-sl-md border border-dashed border-sl-border bg-sl-neutral/60 p-4">
@@ -218,7 +211,6 @@ function Layout({
 
   const slug = business?.slug
   const accounts = overview?.accounts ?? []
-  const isMockMode = (overview?.ai_mode ?? 'mock') === 'mock'
   const pageTitle = PAGE_LABELS[path] ?? 'Beranda'
 
   useEffect(() => {
@@ -271,9 +263,6 @@ function Layout({
               </div>
             </Link>
 
-            <div className="flex items-center justify-between gap-2">
-              <DashVerifyBadge status={business?.verification_status} />
-            </div>
           </div>
 
           <nav aria-label="Navigasi Dashboard" className="flex flex-col gap-1">
@@ -315,6 +304,10 @@ function Layout({
               </span>
             </div>
             <p className="font-sl-body text-[12px] text-sl-muted line-clamp-2">{connectedSummary}</p>
+            <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-sl-border/70 pt-2">
+              <span className="font-sl-body text-[12px] font-medium text-sl-muted">Status usaha</span>
+              <DashVerifyBadge status={business?.verification_status} />
+            </div>
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -352,17 +345,10 @@ function Layout({
               <span className="font-sl-display text-sl-body font-bold text-sl-on-surface block truncate">
                 {business?.name || 'Sellora'}
               </span>
-              <DashVerifyBadge status={business?.verification_status} />
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            {isMockMode && (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sl-neutral border border-sl-border font-sl-body text-[12px] text-sl-muted">
-                Mode simulasi
-              </span>
-            )}
-
             <button
               type="button"
               onClick={() => setNotifOpen((o) => !o)}
@@ -462,80 +448,55 @@ function Layout({
       {/* =========================================================
           KONTEN UTAMA
       ========================================================== */}
-      <main className="flex-1 min-w-0 px-4 py-6 lg:px-10 lg:py-8 flex flex-col gap-6">
-        {/* Top Navbar Desktop: Breadcrumb & Notifikasi */}
-        <div ref={notifRef} className="hidden lg:flex items-center justify-between gap-4 pb-4 border-b border-sl-border relative">
-          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 font-sl-body text-sl-label">
-            <Link
-              href="/dashboard"
-              className="inline-flex items-center gap-1.5 text-sl-muted hover:text-sl-on-surface transition-colors"
-            >
-              <IconDashboard className="w-4 h-4" />
-              <span>Dashboard</span>
-            </Link>
-            <IconChevronRight className="w-4 h-4 text-sl-muted" />
-            <span aria-current="page" className="font-semibold text-sl-on-surface">
-              {pageTitle}
+      <div className="min-w-0 flex-1">
+      <header ref={notifRef} className="hidden lg:flex sticky top-0 z-40 h-[68px] min-h-[68px] w-full items-center justify-between gap-4 border-b border-sl-border bg-sl-surface/95 px-6 py-3 backdrop-blur-md xl:px-10">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 font-sl-body text-sl-label">
+          <Link href="/dashboard" className="inline-flex items-center gap-1.5 text-sl-muted transition-colors hover:text-sl-on-surface">
+            <IconDashboard className="w-4 h-4" />
+            <span>Dashboard</span>
+          </Link>
+          <IconChevronRight className="w-4 h-4 text-sl-muted" />
+          <span aria-current="page" className="font-semibold text-sl-on-surface">{pageTitle}</span>
+        </nav>
+        <button
+          type="button"
+          onClick={() => setNotifOpen((o) => !o)}
+          aria-label="Notifikasi"
+          aria-expanded={notifOpen}
+          className="relative inline-flex h-11 w-11 items-center justify-center rounded-full border border-sl-border bg-sl-surface text-sl-on-surface transition-colors hover:bg-sl-dawn/40"
+        >
+          <IconBell className="w-5 h-5" />
+          {pendingCount > 0 && (
+            <span className="absolute -right-1 -top-1 inline-flex min-w-[20px] h-[20px] items-center justify-center rounded-full bg-sl-primary px-1 font-sl-number text-[12px] font-bold tabular-nums text-sl-on-primary">
+              {pendingCount}
             </span>
-          </nav>
-
-          <div className="flex items-center gap-3">
-            {isMockMode && (
-              <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-sl-surface border border-sl-border font-sl-body text-sl-label text-sl-muted whitespace-nowrap">
-                <IconInfo className="w-4 h-4" />
-                Mode simulasi
-              </span>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setNotifOpen((o) => !o)}
-              aria-label="Notifikasi"
-              aria-expanded={notifOpen}
-              className="relative inline-flex items-center justify-center w-11 h-11 rounded-full bg-sl-surface border border-sl-border text-sl-on-surface hover:bg-sl-dawn/40 transition-colors cursor-pointer"
-            >
-              <IconBell className="w-5 h-5" />
-              {pendingCount > 0 && (
-                <span className="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-[20px] h-[20px] px-1 rounded-full bg-sl-primary text-sl-on-primary font-sl-number text-[12px] font-bold tabular-nums">
-                  {pendingCount}
-                </span>
-              )}
-            </button>
-          </div>
-
-          {notifOpen && (
-            <div
-              role="region"
-              aria-label="Daftar notifikasi"
-              className="absolute right-0 top-[56px] z-40 w-80 bg-sl-surface text-sl-on-surface rounded-sl-lg border border-sl-border shadow-[0_12px_40px_rgba(11,16,32,0.14)] p-4 flex flex-col gap-3"
-            >
-              <div className="flex items-center justify-between pb-2 border-b border-sl-border">
-                <span className="font-sl-display text-sl-body font-bold">Notifikasi</span>
-                <span className="font-sl-body text-[12px] text-sl-muted">{notifications.length} item</span>
-              </div>
-              {notifications.length === 0 ? (
-                <p className="font-sl-body text-sl-label text-sl-muted py-2">
-                  Tidak ada pemberitahuan tertunda saat ini.
-                </p>
-              ) : (
-                <ul className="flex flex-col gap-2.5 max-h-72 overflow-y-auto">
-                  {notifications.map((n, i) => (
-                    <li key={n.id ?? i} className="flex items-start gap-2.5">
-                      <IconClock className="w-4 h-4 text-sl-primary mt-0.5 shrink-0" />
-                      <div className="min-w-0">
-                        <p className="font-sl-body text-sl-label font-semibold text-sl-on-surface truncate">
-                          {n.title}
-                        </p>
-                        <p className="font-sl-body text-[12px] text-sl-muted">{n.subtitle}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
           )}
-        </div>
-
+        </button>
+        {notifOpen && (
+          <div role="region" aria-label="Daftar notifikasi" className="absolute right-6 top-[58px] z-50 flex w-80 flex-col gap-3 rounded-sl-lg border border-sl-border bg-sl-surface p-4 text-sl-on-surface shadow-[0_12px_40px_rgba(11,16,32,0.14)] xl:right-10">
+            <div className="flex items-center justify-between border-b border-sl-border pb-2">
+              <span className="font-sl-display text-sl-body font-bold">Notifikasi</span>
+              <span className="font-sl-body text-[12px] text-sl-muted">{notifications.length} item</span>
+            </div>
+            {notifications.length === 0 ? (
+              <p className="py-2 font-sl-body text-sl-label text-sl-muted">Tidak ada pemberitahuan tertunda saat ini.</p>
+            ) : (
+              <ul className="flex max-h-72 flex-col gap-2.5 overflow-y-auto">
+                {notifications.map((n, i) => (
+                  <li key={n.id ?? i} className="flex items-start gap-2.5">
+                    <IconClock className="mt-0.5 h-4 w-4 shrink-0 text-sl-primary" />
+                    <div className="min-w-0">
+                      <p className="truncate font-sl-body text-sl-label font-semibold text-sl-on-surface">{n.title}</p>
+                      <p className="font-sl-body text-[12px] text-sl-muted">{n.subtitle}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </header>
+      <main className="flex-1 min-w-0 px-4 py-6 lg:px-10 lg:py-8 flex flex-col gap-6">
         {/* Popover Notifikasi Mobile */}
         {notifOpen && (
           <div className="lg:hidden rounded-sl-lg border border-sl-border bg-sl-surface p-4 shadow-lg">
@@ -566,6 +527,7 @@ function Layout({
 
         {children}
       </main>
+      </div>
 
       {/* =========================================================
           PANEL KANAN DESKTOP: AKTIVITAS AGEN (320px)
@@ -596,7 +558,6 @@ function Layout({
           onTogglePause={onToggleAgentPause}
           agentLogs={agentLogs}
           agentStep={agentStep}
-          isMockMode={isMockMode}
         />
       </aside>
 
@@ -635,7 +596,6 @@ function Layout({
             onTogglePause={onToggleAgentPause}
             agentLogs={agentLogs}
             agentStep={agentStep}
-            isMockMode={isMockMode}
           />
         )}
       </section>
