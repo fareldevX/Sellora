@@ -1,26 +1,35 @@
-import { useEffect, useState } from 'react'
-import { api, setToken, getToken, setRole } from '../../lib/api.js'
-import { navigate } from '../router.js'
-import { toast } from '../../lib/toast.js'
-import Layout from './layout.jsx'
-import Overview from './Overview.jsx'
-import Profile from './Profile.jsx'
-import Menus from './Menus.jsx'
-import Calendar from './Calendar.jsx'
-import Posters from './Posters.jsx'
-import Accounts from './Accounts.jsx'
-import VerifyBanner from './VerifyBanner.jsx'
-import { Note, Panel, Spinner } from './shared.jsx'
-import { btnPrimary, btnGhost, input } from '../../lib/ui.js'
+import '@fontsource/plus-jakarta-sans/400.css'
+import '@fontsource/plus-jakarta-sans/600.css'
+import '@fontsource/plus-jakarta-sans/700.css'
+import '@fontsource/plus-jakarta-sans/800.css'
+import '@fontsource/jetbrains-mono/400.css'
+import '@fontsource/jetbrains-mono/600.css'
 
-const PAGES = {
-  '/dashboard': Overview,
-  '/dashboard/profile': Profile,
-  '/dashboard/menus': Menus,
-  '/dashboard/calendar': Calendar,
-  '/dashboard/posters': Posters,
-  '/dashboard/accounts': Accounts,
-}
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { api, getToken, setRole, setToken } from '../../lib/api.js'
+import { toast } from '../../lib/toast.js'
+import { navigate } from '../router.js'
+import { Link } from '../router.jsx'
+import { SelloraLogo } from '../public/landing/SelloraLogo.jsx'
+import Accounts from './Accounts.jsx'
+import Approvals from './Approvals.jsx'
+import Calendar from './Calendar.jsx'
+import Layout from './layout.jsx'
+import Ledger from './Ledger.jsx'
+import Menus from './Menus.jsx'
+import Overview from './Overview.jsx'
+import Posters from './Posters.jsx'
+import Profile from './Profile.jsx'
+import Reports from './Reports.jsx'
+import VerifyBanner from './VerifyBanner.jsx'
+import {
+  DashNote,
+  DashPanel,
+  DashSpinner,
+  dashBtnGhost,
+  dashBtnPrimary,
+  dashInput,
+} from './ui/DashPrimitives.jsx'
 
 function Auth({ onLogin }) {
   const [mode, setMode] = useState('login')
@@ -56,60 +65,112 @@ function Auth({ onLogin }) {
   }
 
   return (
-    <main className="mx-auto w-full max-w-md px-4 py-12 text-left">
-      <p className="text-xs font-semibold uppercase tracking-widest text-violet-600">Sellora · Dashboard UMKM</p>
-      <h1 className="mt-1 text-2xl font-bold text-slate-900">
-        {mode === 'login' ? 'Masuk sebagai pemilik usaha' : 'Daftar usaha baru'}
-      </h1>
-      <Panel
-        title={mode === 'login' ? 'Login' : 'Registrasi UMKM'}
-        action={
-          <button
-            type="button"
-            onClick={() => {
-              setMode(mode === 'login' ? 'register' : 'login')
-              setNote('')
-            }}
-            className="text-xs font-semibold text-violet-700 hover:underline"
-          >
-            {mode === 'login' ? 'Belum punya akun? Daftar' : 'Sudah punya akun? Masuk'}
+    <div className="sl-dash min-h-screen w-full bg-sl-neutral text-sl-on-surface font-sl-body antialiased flex flex-col justify-center px-4 py-12">
+      <div className="mx-auto w-full max-w-md space-y-5">
+        <div className="flex items-center justify-between">
+          <Link href="/" className="inline-flex items-center gap-2.5">
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-sl-primary text-sl-on-primary">
+              <SelloraLogo size={20} strokeColor="currentColor" dotColor="currentColor" />
+            </span>
+            <span className="font-sl-display text-sl-title font-bold text-sl-on-surface">Sellora</span>
+          </Link>
+          <Link href="/umkm" className="font-sl-body text-sl-label font-semibold text-sl-muted hover:text-sl-primary">
+            Direktori UMKM →
+          </Link>
+        </div>
+
+        <div>
+          <p className="font-sl-body text-sl-label font-semibold uppercase tracking-widest text-sl-primary">
+            Dashboard UMKM
+          </p>
+          <h1 className="mt-1 font-sl-display text-sl-headline font-extrabold text-sl-on-surface">
+            {mode === 'login' ? 'Masuk sebagai pemilik usaha' : 'Daftar usaha baru'}
+          </h1>
+        </div>
+
+        <DashPanel
+          title={mode === 'login' ? 'Login' : 'Registrasi UMKM'}
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setMode(mode === 'login' ? 'register' : 'login')
+                setNote('')
+              }}
+              className="font-sl-body text-sl-label font-semibold text-sl-primary hover:underline cursor-pointer"
+            >
+              {mode === 'login' ? 'Belum punya akun? Daftar' : 'Sudah punya akun? Masuk'}
+            </button>
+          }
+        >
+          <form onSubmit={submit} className="space-y-3">
+            {mode === 'register' && (
+              <input name="name" required placeholder="Nama usaha, misal Warung Bu Sri" className={dashInput} />
+            )}
+            <input
+              name="slug"
+              required
+              placeholder={mode === 'login' ? 'slug usaha (warung-bu-sri)' : 'slug halaman publik (warung-bu-sri)'}
+              className={dashInput}
+              defaultValue={mode === 'login' ? 'warung-bu-sri' : ''}
+            />
+            <input
+              name="password"
+              required
+              type="password"
+              placeholder={mode === 'login' ? 'password (demo123)' : 'password minimal 6 karakter'}
+              className={dashInput}
+            />
+            <button disabled={busy} className={`w-full ${dashBtnPrimary}`}>
+              {busy ? 'Memproses…' : mode === 'login' ? 'Masuk' : 'Daftar'}
+            </button>
+          </form>
+
+          {busy && <DashSpinner label="Menghubungi server…" />}
+          <DashNote text={note} tone="error" />
+
+          <p className="font-sl-body text-sl-label text-sl-muted">
+            {mode === 'login'
+              ? 'Akun contoh hasil seed: slug warung-bu-sri, password demo123. Pengelola platform masuk lewat halaman /admin.'
+              : 'Usaha baru berstatus PENDING: bisa isi profil & menu, tapi belum tampil di direktori sampai diverifikasi admin.'}
+          </p>
+
+          <button type="button" onClick={() => navigate('/admin')} className={`w-full ${dashBtnGhost}`}>
+            Masuk sebagai Super Admin
           </button>
-        }
-      >
-        <form onSubmit={submit} className="space-y-2">
-          {mode === 'register' && (
-            <input name="name" required placeholder="Nama usaha, misal Warung Bu Sri" className={input} />
-          )}
-          <input
-            name="slug"
-            required
-            placeholder={mode === 'login' ? 'slug usaha (warung-bu-sri)' : 'slug halaman publik (warung-bu-sri)'}
-            className={input}
-            defaultValue={mode === 'login' ? 'warung-bu-sri' : ''}
-          />
-          <input name="password" required type="password" placeholder={mode === 'login' ? 'password (demo123)' : 'password minimal 6 karakter'} className={input} />
-          <button disabled={busy} className={`w-full ${btnPrimary}`}>
-            {busy ? 'Memproses…' : mode === 'login' ? 'Masuk' : 'Daftar'}
-          </button>
-        </form>
-        {busy && <Spinner label="Menghubungi server…" />}
-        <Note text={note} />
-        <p className="text-xs text-slate-500">
-          {mode === 'login'
-            ? 'Akun contoh hasil seed: slug warung-bu-sri, password demo123. Pengelola platform masuk lewat halaman /admin.'
-            : 'Usaha baru berstatus PENDING: bisa isi profil & menu, tapi belum tampil di direktori sampai diverifikasi admin.'}
-        </p>
-        <button type="button" onClick={() => navigate('/admin')} className={`w-full ${btnGhost}`}>
-          Masuk sebagai Super Admin
-        </button>
-      </Panel>
-    </main>
+        </DashPanel>
+      </div>
+    </div>
   )
 }
 
 function Dashboard({ path }) {
   const [business, setBusiness] = useState(null)
   const [checking, setChecking] = useState(Boolean(getToken()))
+  const [overview, setOverview] = useState(null)
+  const [posts, setPosts] = useState([])
+  const [bookkeeping, setBookkeeping] = useState(null)
+  const [agentPaused, setAgentPaused] = useState(false)
+  const [posterProductId, setPosterProductId] = useState('')
+  const [refreshTick, setRefreshTick] = useState(0)
+
+  const refreshData = useCallback(async () => {
+    try {
+      const [ov, postList, bk] = await Promise.all([
+        api('/api/v1/admin/overview'),
+        api('/api/v1/admin/posts'),
+        api('/api/v1/admin/bookkeeping/state').catch(() => null),
+      ])
+      setOverview(ov)
+      setPosts(Array.isArray(postList) ? postList : [])
+      if (bk) {
+        setBookkeeping(bk)
+        setAgentPaused(Boolean(bk.paused))
+      }
+    } catch {
+      // Abaikan error sinkronisasi latar belakang; komponen anak menampilkan error masing-masing
+    }
+  }, [])
 
   useEffect(() => {
     if (!getToken()) return
@@ -135,6 +196,50 @@ function Dashboard({ path }) {
     }
   }, [])
 
+  useEffect(() => {
+    if (!business) return
+    let alive = true
+    Promise.all([
+      api('/api/v1/admin/overview'),
+      api('/api/v1/admin/posts'),
+      api('/api/v1/admin/bookkeeping/state').catch(() => null),
+    ])
+      .then(([ov, postList, bk]) => {
+        if (!alive) return
+        setOverview(ov)
+        setPosts(Array.isArray(postList) ? postList : [])
+        if (bk) {
+          setBookkeeping(bk)
+          setAgentPaused(Boolean(bk.paused))
+        }
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [business, refreshTick])
+
+  const triggerRefresh = useCallback(() => {
+    setRefreshTick((n) => n + 1)
+  }, [])
+
+  async function toggleAgentPause() {
+    const next = !agentPaused
+    setAgentPaused(next)
+    try {
+      const updated = await api('/api/v1/admin/bookkeeping/pause', {
+        method: 'POST',
+        body: JSON.stringify({ paused: next }),
+      })
+      if (updated) {
+        setBookkeeping((prev) => ({ ...(prev ?? {}), paused: updated.paused }))
+      }
+      toast(next ? 'Agen dijeda' : 'Agen dilanjutkan', 'success')
+    } catch {
+      toast(next ? 'Agen dijeda (lokal)' : 'Agen dilanjutkan (lokal)', 'info')
+    }
+  }
+
   async function logout() {
     try {
       await api('/api/v1/auth/logout', { method: 'POST', body: '{}' })
@@ -146,14 +251,118 @@ function Dashboard({ path }) {
     setBusiness(null)
   }
 
-  if (checking) return <main className="px-4 py-12 text-sm text-slate-500">Memeriksa sesi…</main>
+  const pendingPosts = useMemo(() => posts.filter((p) => p.status === 'draft'), [posts])
+  const pendingJournals = useMemo(
+    () => (bookkeeping?.journals ?? []).filter((j) => j.status === 'draft'),
+    [bookkeeping],
+  )
+  const pendingCount = pendingPosts.length + pendingJournals.length
+
+  const notifications = useMemo(() => {
+    const items = []
+    pendingJournals.forEach((j) => {
+      items.push({
+        id: `n-j-${j.id}`,
+        title: j.title || `Draf Jurnal #${j.id}`,
+        subtitle: 'Menunggu persetujuan pemilik',
+      })
+    })
+    pendingPosts.slice(0, 4).forEach((p) => {
+      items.push({
+        id: `n-p-${p.id}`,
+        title: p.hook || `Draf Konten #${p.id}`,
+        subtitle: `${p.post_time || '11:30'} WIB • Menunggu persetujuan`,
+      })
+    })
+    return items
+  }, [pendingJournals, pendingPosts])
+
+  const agentLogs = bookkeeping?.agent_logs ?? []
+  const agentStep = useMemo(() => {
+    if (pendingJournals.length > 0 || pendingPosts.length > 0) return 2 // Menunggu Persetujuan
+    if ((bookkeeping?.journals ?? []).some((j) => j.status === 'locked')) return 3 // Selesai
+    if (agentLogs.length > 0) return 1
+    return 0
+  }, [pendingJournals.length, pendingPosts.length, bookkeeping, agentLogs.length])
+
+  if (checking) {
+    return (
+      <div className="sl-dash min-h-screen bg-sl-neutral flex items-center justify-center p-6">
+        <DashSpinner label="Memeriksa sesi…" />
+      </div>
+    )
+  }
   if (!business) return <Auth onLogin={setBusiness} />
 
-  const Page = PAGES[path] ?? Overview
+  const handleCreateContent = (productId) => {
+    setPosterProductId(String(productId ?? ''))
+    navigate('/dashboard/posters')
+  }
+
+  const renderPage = () => {
+    switch (path) {
+      case '/dashboard/profile':
+        return <Profile business={business} onSaved={setBusiness} />
+      case '/dashboard/menus':
+        return <Menus business={business} />
+      case '/dashboard/calendar':
+        return <Calendar business={business} onChanged={triggerRefresh} />
+      case '/dashboard/posters':
+        return <Posters preselectedProductId={posterProductId} />
+      case '/dashboard/accounts':
+        return <Accounts />
+      case '/dashboard/ledger':
+        return (
+          <Ledger
+            business={business}
+            bookkeeping={bookkeeping}
+            agentPaused={agentPaused}
+            onChanged={refreshData}
+            onCreateContent={handleCreateContent}
+          />
+        )
+      case '/dashboard/approvals':
+        return (
+          <Approvals
+            business={business}
+            posts={posts}
+            journals={bookkeeping?.journals ?? []}
+            onChanged={refreshData}
+          />
+        )
+      case '/dashboard/reports':
+        return <Reports bookkeeping={bookkeeping} onChanged={refreshData} />
+      default:
+        return (
+          <Overview
+            business={business}
+            overview={overview}
+            pendingPosts={pendingPosts}
+            pendingJournals={pendingJournals}
+            ledgerSummary={bookkeeping?.summary}
+            topRecommendation={bookkeeping?.top_recommendation}
+            onChanged={triggerRefresh}
+            onCreateContentForProduct={handleCreateContent}
+          />
+        )
+    }
+  }
+
   return (
-    <Layout path={path} business={business} onLogout={logout}>
+    <Layout
+      path={path}
+      business={business}
+      overview={overview}
+      pendingCount={pendingCount}
+      notifications={notifications}
+      agentPaused={agentPaused}
+      onToggleAgentPause={toggleAgentPause}
+      agentLogs={agentLogs}
+      agentStep={agentStep}
+      onLogout={logout}
+    >
       <VerifyBanner business={business} onUpdated={setBusiness} />
-      <Page business={business} onSaved={setBusiness} />
+      {renderPage()}
     </Layout>
   )
 }

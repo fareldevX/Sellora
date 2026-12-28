@@ -195,3 +195,94 @@ CREATE TABLE IF NOT EXISTS ai_settings (
   value      TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
+
+-- Pembukuan UMKM & Agen Tool Calling (tambahan non-destruktif).
+CREATE TABLE IF NOT EXISTS bookkeeping_mutations (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  business_id   INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  tx_date       TEXT NOT NULL DEFAULT '',
+  description   TEXT NOT NULL DEFAULT '',
+  reference     TEXT NOT NULL DEFAULT '',
+  amount        INTEGER NOT NULL DEFAULT 0,
+  direction     TEXT NOT NULL DEFAULT 'in' CHECK (direction IN ('in', 'out')),
+  channel       TEXT NOT NULL DEFAULT 'bank',
+  match_status  TEXT NOT NULL DEFAULT 'uncategorized' CHECK (match_status IN ('matched', 'mismatch', 'uncategorized')),
+  matched_tx_id INTEGER NOT NULL DEFAULT 0,
+  category      TEXT NOT NULL DEFAULT '',
+  note          TEXT NOT NULL DEFAULT '',
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_bk_mutations_biz ON bookkeeping_mutations(business_id, tx_date);
+
+CREATE TABLE IF NOT EXISTS bookkeeping_sales (
+  id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  business_id         INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  tx_date             TEXT NOT NULL DEFAULT '',
+  reference           TEXT NOT NULL DEFAULT '',
+  item_name           TEXT NOT NULL DEFAULT '',
+  product_id          INTEGER NOT NULL DEFAULT 0,
+  qty                 INTEGER NOT NULL DEFAULT 1,
+  amount              INTEGER NOT NULL DEFAULT 0,
+  fee                 INTEGER NOT NULL DEFAULT 0,
+  net_amount          INTEGER NOT NULL DEFAULT 0,
+  channel             TEXT NOT NULL DEFAULT 'pos',
+  match_status        TEXT NOT NULL DEFAULT 'uncategorized' CHECK (match_status IN ('matched', 'mismatch', 'uncategorized')),
+  matched_mutation_id INTEGER NOT NULL DEFAULT 0,
+  category            TEXT NOT NULL DEFAULT '',
+  created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_bk_sales_biz ON bookkeeping_sales(business_id, tx_date);
+
+CREATE TABLE IF NOT EXISTS bookkeeping_journals (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  business_id    INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  title          TEXT NOT NULL DEFAULT '',
+  period_label   TEXT NOT NULL DEFAULT '',
+  status         TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'locked', 'rejected')),
+  total_debit    INTEGER NOT NULL DEFAULT 0,
+  total_credit   INTEGER NOT NULL DEFAULT 0,
+  approved_by    TEXT NOT NULL DEFAULT '',
+  approved_at    TEXT NOT NULL DEFAULT '',
+  rejection_note TEXT NOT NULL DEFAULT '',
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  updated_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_bk_journals_biz ON bookkeeping_journals(business_id, status);
+
+CREATE TABLE IF NOT EXISTS bookkeeping_journal_lines (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  journal_id   INTEGER NOT NULL REFERENCES bookkeeping_journals(id) ON DELETE CASCADE,
+  account_code TEXT NOT NULL DEFAULT '',
+  account_name TEXT NOT NULL DEFAULT '',
+  description  TEXT NOT NULL DEFAULT '',
+  debit        INTEGER NOT NULL DEFAULT 0,
+  credit       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_bk_jlines_journal ON bookkeeping_journal_lines(journal_id);
+
+CREATE TABLE IF NOT EXISTS bookkeeping_journal_logs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  journal_id  INTEGER NOT NULL REFERENCES bookkeeping_journals(id) ON DELETE CASCADE,
+  actor       TEXT NOT NULL DEFAULT 'system',
+  from_status TEXT NOT NULL DEFAULT '',
+  to_status   TEXT NOT NULL DEFAULT '',
+  note        TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS bookkeeping_agent_logs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  tool_name   TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT 'ok',
+  summary     TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_bk_agent_logs_biz ON bookkeeping_agent_logs(business_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS bookkeeping_settings (
+  business_id      INTEGER PRIMARY KEY REFERENCES businesses(id) ON DELETE CASCADE,
+  agent_paused     INTEGER NOT NULL DEFAULT 0,
+  is_orang_pribadi INTEGER NOT NULL DEFAULT 1,
+  updated_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);

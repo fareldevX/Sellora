@@ -1,0 +1,81 @@
+/* Gradien cerita menyatu tanpa batas tegas: night -> dusk -> dawn -> neutral */
+.sl-story-canvas {
+  background: linear-gradient(
+    180deg,
+    #0B1020 0%,
+    #0B1020 11%,
+    #151D36 20%,
+    #2A2350 30%,
+    #6E4968 37%,
+    #FFD9B8 43%,
+    #FFE9D2 54%,
+    #FFF8EE 66%,
+    #FFF8EE 100%
+  );
+}
+
+@media (min-width: 768px) {
+  .sl-story-canvas {
+    background: linear-gradient(
+      180deg,
+      #0B1020 0%,
+      #0B1020 12%,
+      #151D36 22%,
+      #2A2350 33%,
+      #6E4968 41%,
+      #FFD9B8 48%,
+      #FFE9D2 58%,
+      #FFF8EE 68%,
+      #FFF8EE 100%
+    );
+  }
+}
+
+/* Tepi bawah bergerigi seperti struk kertas */
+.sl-receipt-jagged {
+  mask-image: linear-gradient(to bottom, black calc(100% - 8px), transparent calc(100% - 8px)),
+              radial-gradient(circle at 8px 0, transparent 5px, black 5.5px);
+  mask-position: top left, bottom left;
+  mask-size: 100% 100%, 16px 8px;
+  mask-repeat: no-repeat, repeat-x;
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 8px), transparent calc(100% - 8px)),
+                      radial-gradient(circle at 8px 0, transparent 5px, black 5.5px);
+  -webkit-mask-position: top left, bottom left;
+  -webkit-mask-size: 100% 100%, 16px 8px;
+  -webkit-mask-repeat: no-repeat, repeat-x;
+}
+
+.sl-ease {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Hover & focus halus untuk kartu dan tombol */
+.sl-landing a,
+.sl-landing button {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Clip-path reveal & smooth exit untuk mobile full-screen overlay */
+.sl-nav-overlay {
+  transition:
+    clip-path 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Hilangkan garis fokus kasar pada non-keyboard tapi tetap jelas untuk keyboard */
+.sl-landing :focus-visible {
+  outline: 2px solid #FF6B35;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-landing *,
+  .sl-landing *::before,
+  .sl-landing *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

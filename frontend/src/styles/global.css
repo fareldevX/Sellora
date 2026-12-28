@@ -1,5 +1,79 @@
 @import "tailwindcss";
 
+@theme {
+  --color-sl-primary: #FF6B35;
+  --color-sl-on-primary: #0B1020;
+  --color-sl-secondary: #2EE6A6;
+  --color-sl-tertiary: #7C5CFF;
+  --color-sl-neutral: #FFF8EE;
+  --color-sl-night: #0B1020;
+  --color-sl-night-raised: #151D36;
+  --color-sl-dusk: #2A2350;
+  --color-sl-dawn: #FFD9B8;
+  --color-sl-surface: #FFFFFF;
+  --color-sl-on-surface: #161B2E;
+  --color-sl-muted: #5B6275;
+  --color-sl-on-night: #F4F1EA;
+  --color-sl-muted-night: #A9B0C3;
+  --color-sl-border: #E9E1D4;
+  --color-sl-success: #0B7A56;
+  --color-sl-warning: #FFC247;
+  --color-sl-on-warning: #3D2600;
+  --color-sl-agent: #5B3FE0;
+  --color-sl-agent-night: #A48FFF;
+  --color-sl-error: #C4261D;
+
+  --radius-sl-sm: 8px;
+  --radius-sl-md: 14px;
+  --radius-sl-lg: 24px;
+  --radius-sl-full: 999px;
+
+  --spacing-sl-xs: 4px;
+  --spacing-sl-sm: 8px;
+  --spacing-sl-md: 16px;
+  --spacing-sl-lg: 24px;
+  --spacing-sl-xl: 48px;
+  --spacing-sl-xxl: 96px;
+
+  --font-sl-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sl-body: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sl-number: "JetBrains Mono", ui-monospace, Consolas, monospace;
+
+  --text-sl-display-xl: 72px;
+  --text-sl-display-xl--line-height: 1.05;
+  --text-sl-display-xl--letter-spacing: -0.03em;
+  --text-sl-display-xl--font-weight: 800;
+
+  --text-sl-display-lg: 48px;
+  --text-sl-display-lg--line-height: 1.1;
+  --text-sl-display-lg--letter-spacing: -0.02em;
+  --text-sl-display-lg--font-weight: 800;
+
+  --text-sl-headline: 28px;
+  --text-sl-headline--line-height: 1.25;
+  --text-sl-headline--font-weight: 700;
+
+  --text-sl-title: 20px;
+  --text-sl-title--line-height: 1.35;
+  --text-sl-title--font-weight: 700;
+
+  --text-sl-body-lg: 18px;
+  --text-sl-body-lg--line-height: 1.6;
+  --text-sl-body-lg--font-weight: 400;
+
+  --text-sl-body: 15px;
+  --text-sl-body--line-height: 1.6;
+  --text-sl-body--font-weight: 400;
+
+  --text-sl-label: 13px;
+  --text-sl-label--line-height: 1.4;
+  --text-sl-label--font-weight: 600;
+
+  --text-sl-number: 28px;
+  --text-sl-number--line-height: 1.2;
+  --text-sl-number--font-weight: 600;
+}
+
 :root {
   --text: #6b6375;
   --text-h: #08060d;
@@ -32,11 +106,27 @@
   }
 }
 
+/* Halaman publik bertema Sellora pakai skala 16px dan full-width */
+html:has(.sl-landing) {
+  font-size: 16px;
+  letter-spacing: 0;
+  background: #0B1020;
+}
+
+html:has(.sl-explore),
+html:has(.sl-store),
+html:has(.sl-dash) {
+  font-size: 16px;
+  letter-spacing: 0;
+  background: #FFF8EE;
+}
+
 body {
   margin: 0;
 }
 
-#root {
+/* Style lama dibatasi hanya untuk halaman non-landing/explore/store/dash agar tidak mengubah /admin */
+#root:not(:has(> .sl-landing)):not(:has(> .sl-explore)):not(:has(> .sl-store)):not(:has(> .sl-dash)) {
   width: 1126px;
   max-width: 100%;
   margin: 0 auto;
@@ -48,14 +138,29 @@ body {
   box-sizing: border-box;
 }
 
-h1,
-h2 {
+#root:has(> .sl-landing),
+#root:has(> .sl-explore),
+#root:has(> .sl-store),
+#root:has(> .sl-dash) {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  text-align: left;
+  border-inline: 0;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+#root:not(:has(> .sl-landing)):not(:has(> .sl-explore)):not(:has(> .sl-store)):not(:has(> .sl-dash)) h1,
+#root:not(:has(> .sl-landing)):not(:has(> .sl-explore)):not(:has(> .sl-store)):not(:has(> .sl-dash)) h2 {
   font-family: var(--heading);
   font-weight: 500;
   color: var(--text-h);
 }
 
-h1 {
+#root:not(:has(> .sl-landing)):not(:has(> .sl-explore)):not(:has(> .sl-store)):not(:has(> .sl-dash)) h1 {
   font-size: 56px;
   letter-spacing: -1.68px;
   margin: 32px 0;
@@ -64,7 +169,8 @@ h1 {
     margin: 20px 0;
   }
 }
-h2 {
+
+#root:not(:has(> .sl-landing)):not(:has(> .sl-explore)):not(:has(> .sl-store)):not(:has(> .sl-dash)) h2 {
   font-size: 24px;
   line-height: 118%;
   letter-spacing: -0.24px;
@@ -73,21 +179,32 @@ h2 {
     font-size: 20px;
   }
 }
-p {
+
+#root:not(:has(> .sl-landing)):not(:has(> .sl-explore)):not(:has(> .sl-store)):not(:has(> .sl-dash)) p {
   margin: 0;
 }
 
-code,
-.counter {
+#root:not(:has(> .sl-landing)):not(:has(> .sl-explore)):not(:has(> .sl-store)):not(:has(> .sl-dash)) code,
+#root:not(:has(> .sl-landing)):not(:has(> .sl-explore)):not(:has(> .sl-store)):not(:has(> .sl-dash)) .counter {
   font-family: var(--mono);
   display: inline-flex;
   border-radius: 4px;
   color: var(--text-h);
 }
 
-code {
+#root:not(:has(> .sl-landing)):not(:has(> .sl-explore)):not(:has(> .sl-store)):not(:has(> .sl-dash)) code {
   font-size: 15px;
   line-height: 135%;
   padding: 4px 8px;
   background: var(--code-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-dash *,
+  .sl-dash *::before,
+  .sl-dash *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

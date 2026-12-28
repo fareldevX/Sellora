@@ -423,6 +423,153 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 		}
 		return c.JSON(fiber.Map{"data": reminder, "mock": true})
 	})
+
+	// --- pembukuan & agen tool-calling ---
+	g.Get("/bookkeeping/state", func(c *fiber.Ctx) error {
+		state, err := svc.BookkeepingState(businessID(c))
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": state})
+	})
+
+	g.Post("/bookkeeping/demo", func(c *fiber.Ctx) error {
+		state, err := svc.LoadDemoBookkeepingData(businessID(c))
+		if err != nil {
+			return err
+		}
+		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": state})
+	})
+
+	g.Post("/bookkeeping/mutations/import", func(c *fiber.Ctx) error {
+		var in struct {
+			CSV string `json:"csv"`
+		}
+		if err := c.BodyParser(&in); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
+		}
+		items, err := svc.ImportMutationsCSV(businessID(c), in.CSV)
+		if err != nil {
+			return err
+		}
+		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": items})
+	})
+
+	g.Post("/bookkeeping/sales/import", func(c *fiber.Ctx) error {
+		var in struct {
+			CSV string `json:"csv"`
+		}
+		if err := c.BodyParser(&in); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
+		}
+		items, err := svc.ImportSalesCSV(businessID(c), in.CSV)
+		if err != nil {
+			return err
+		}
+		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": items})
+	})
+
+	g.Post("/bookkeeping/agent/run", func(c *fiber.Ctx) error {
+		state, err := svc.RunBookkeepingAgent(c.Context(), businessID(c))
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": state})
+	})
+
+	g.Post("/bookkeeping/pause", func(c *fiber.Ctx) error {
+		var in struct {
+			Paused bool `json:"paused"`
+		}
+		if err := c.BodyParser(&in); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
+		}
+		paused, err := svc.SetBookkeepingPause(businessID(c), in.Paused)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": fiber.Map{"paused": paused}})
+	})
+
+	g.Post("/bookkeeping/settings", func(c *fiber.Ctx) error {
+		var in struct {
+			IsOrangPribadi bool `json:"is_orang_pribadi"`
+		}
+		if err := c.BodyParser(&in); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
+		}
+		if err := svc.SetBookkeepingTaxProfile(businessID(c), in.IsOrangPribadi); err != nil {
+			return err
+		}
+		state, err := svc.BookkeepingState(businessID(c))
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": state})
+	})
+
+	g.Put("/bookkeeping/journals/:id", func(c *fiber.Ctx) error {
+		id, err := paramID(c, "id")
+		if err != nil {
+			return err
+		}
+		var in struct {
+			Title string                           `json:"title"`
+			Lines []service.BookkeepingJournalLine `json:"lines"`
+		}
+		if err := c.BodyParser(&in); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
+		}
+		j, err := svc.UpdateDraftJournal(businessID(c), id, in.Title, in.Lines)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": j})
+	})
+
+	g.Post("/bookkeeping/journals/:id/approve", func(c *fiber.Ctx) error {
+		id, err := paramID(c, "id")
+		if err != nil {
+			return err
+		}
+		var in struct {
+			Note string `json:"note"`
+		}
+		_ = c.BodyParser(&in)
+		j, err := svc.ApproveJournal(businessID(c), id, actor(c), in.Note)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": j})
+	})
+
+	g.Post("/bookkeeping/journals/:id/reject", func(c *fiber.Ctx) error {
+		id, err := paramID(c, "id")
+		if err != nil {
+			return err
+		}
+		var in struct {
+			Note string `json:"note"`
+		}
+		_ = c.BodyParser(&in)
+		j, err := svc.RejectJournal(businessID(c), id, actor(c), in.Note)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": j})
+	})
+
+	g.Get("/bookkeeping/journals/:id/logs", func(c *fiber.Ctx) error {
+		id, err := paramID(c, "id")
+		if err != nil {
+			return err
+		}
+		logs, err := svc.ListJournalLogs(businessID(c), id)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": logs})
+	})
 }
 
 func ownPost(c *fiber.Ctx, svc *service.Service) (models.Post, error) {

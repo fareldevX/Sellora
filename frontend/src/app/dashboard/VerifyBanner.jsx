@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { api } from '../../lib/api.js'
 import { toast } from '../../lib/toast.js'
 import { Link } from '../router.jsx'
-import { btnPrimary } from '../../lib/ui.js'
+import { IconCheckCircle, IconClock, IconWarning } from './ui/DashIcons.jsx'
+import { dashBtnPrimary } from './ui/DashPrimitives.jsx'
 
 function VerifyBanner({ business, onUpdated }) {
   const [overview, setOverview] = useState(null)
@@ -49,55 +50,73 @@ function VerifyBanner({ business, onUpdated }) {
   const allDone = steps.every((s) => s.done)
   const progress = steps.filter((s) => s.done).length
 
+  if (status === 'verified' && allDone) return null
+
   return (
-    <>
+    <div className="flex flex-col gap-4">
       {status === 'pending' && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-          <p className="font-semibold">Akun Anda sedang ditinjau Admin</p>
-          <p className="mt-1">
-            Kamu tetap bisa mengisi profil dan menu. Direktori publik dan fitur auto-post terbuka setelah usaha
-            diverifikasi.
-          </p>
-          <p className="mt-2 text-xs">
-            Progres persiapan: {progress} dari {steps.length} langkah selesai.
-          </p>
+        <div className="rounded-sl-lg border border-sl-warning/60 bg-sl-warning/18 p-4 md:p-5 text-sl-on-warning">
+          <div className="flex items-start gap-3">
+            <IconClock className="w-5 h-5 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-sl-display text-sl-body font-bold">Akun Anda sedang ditinjau Admin</p>
+              <p className="mt-1 font-sl-body text-sl-body">
+                Kamu tetap bisa mengisi profil dan menu. Direktori publik dan fitur auto-post terbuka setelah usaha diverifikasi.
+              </p>
+              <p className="mt-2 font-sl-body text-sl-label font-semibold">
+                Progres persiapan: {progress} dari {steps.length} langkah selesai.
+              </p>
+            </div>
+          </div>
         </div>
       )}
+
       {status === 'rejected' && (
-        <div className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">
-          <p className="font-semibold">Pendaftaran ditolak Admin</p>
-          <p className="mt-1">Alasan: {business?.rejection_reason || 'tidak disebutkan'}</p>
-          <button onClick={resubmit} disabled={busy} className={`mt-3 ${btnPrimary}`}>
-            {busy ? 'Mengirim…' : 'Perbaiki & Ajukan Ulang'}
-          </button>
+        <div className="rounded-sl-lg border border-sl-error/35 bg-sl-error/10 p-4 md:p-5 text-sl-on-surface">
+          <div className="flex items-start gap-3">
+            <IconWarning className="w-5 h-5 text-sl-error shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <p className="font-sl-display text-sl-body font-bold text-sl-error">Pendaftaran ditolak Admin</p>
+              <p className="mt-1 font-sl-body text-sl-body text-sl-on-surface">
+                Alasan: {business?.rejection_reason || 'tidak disebutkan'}
+              </p>
+              <button onClick={resubmit} disabled={busy} className={`mt-3 ${dashBtnPrimary}`}>
+                {busy ? 'Mengirim…' : 'Perbaiki & Ajukan Ulang'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
+
       {status === 'suspended' && (
-        <div className="rounded-xl border border-slate-300 bg-slate-100 p-4 text-sm text-slate-800">
-          <p className="font-semibold">Akun dinonaktifkan sementara oleh Admin</p>
-          <p className="mt-1">
-            Toko tidak tampil di direktori publik dan fitur promosi dikunci. Hubungi admin platform untuk
-            mengaktifkan kembali akun.
+        <div className="rounded-sl-lg border border-sl-border bg-sl-surface p-4 md:p-5 text-sl-on-surface">
+          <p className="font-sl-display text-sl-body font-bold text-sl-error">
+            Akun dinonaktifkan sementara oleh Admin
+          </p>
+          <p className="mt-1 font-sl-body text-sl-body text-sl-muted">
+            Toko tidak tampil di direktori publik dan fitur promosi dikunci. Hubungi admin platform untuk mengaktifkan kembali akun.
           </p>
         </div>
       )}
 
       {!allDone && (
-        <section className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Langkah awal</p>
-          <ol className="mt-2 space-y-1 text-sm">
+        <section className="rounded-sl-lg border border-sl-border bg-sl-surface p-4 md:p-5 shadow-[0_12px_40px_rgba(11,16,32,0.04)]">
+          <p className="font-sl-body text-sl-label font-semibold uppercase tracking-wide text-sl-muted">
+            Langkah awal ({progress}/{steps.length})
+          </p>
+          <ol className="mt-3 space-y-2">
             {steps.map((step, index) => (
-              <li key={step.label} className="flex items-start gap-2">
+              <li key={step.label} className="flex items-start gap-2.5 font-sl-body text-sl-body">
                 <span
-                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                    step.done ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${
+                    step.done ? 'bg-sl-success/15 text-sl-success' : 'bg-sl-neutral border border-sl-border text-sl-muted'
                   }`}
                 >
-                  {step.done ? '✓' : index + 1}
+                  {step.done ? <IconCheckCircle className="w-3.5 h-3.5" /> : index + 1}
                 </span>
-                <span className={step.done ? 'text-slate-400 line-through' : 'text-slate-800'}>
+                <span className={step.done ? 'text-sl-muted line-through' : 'text-sl-on-surface'}>
                   {step.href && !step.done ? (
-                    <Link href={step.href} className="text-violet-700 hover:underline">
+                    <Link href={step.href} className="font-semibold text-sl-primary hover:underline">
                       {step.label}
                     </Link>
                   ) : (
@@ -108,11 +127,13 @@ function VerifyBanner({ business, onUpdated }) {
             ))}
           </ol>
           {!verified && business?.rejection_reason && status === 'pending' && (
-            <p className="mt-2 text-xs text-slate-500">Catatan admin sebelumnya: {business.rejection_reason}</p>
+            <p className="mt-2.5 font-sl-body text-sl-label text-sl-muted">
+              Catatan admin sebelumnya: {business.rejection_reason}
+            </p>
           )}
         </section>
       )}
-    </>
+    </div>
   )
 }
 
