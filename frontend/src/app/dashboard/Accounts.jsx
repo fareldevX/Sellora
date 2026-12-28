@@ -1,60 +1,43 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../lib/api.js'
-import { Note, Panel } from './shared.jsx'
-import { btnPrimary, input } from '../../lib/ui.js'
-
-const ACCOUNT_STATUS = {
-  connected: 'bg-emerald-100 text-emerald-800',
-  expired: 'bg-amber-100 text-amber-800',
-  disconnected: 'bg-rose-100 text-rose-800',
-}
-
-const LOG_STATUS = {
-  success: 'bg-emerald-100 text-emerald-800',
-  failed: 'bg-rose-100 text-rose-800',
-  skipped: 'bg-slate-100 text-slate-700',
-}
+import { toast } from '../../lib/toast.js'
+import { Link } from '../router.jsx'
+import { DashNote, DashPanel, dashBtnDanger, dashBtnPrimary, dashInput } from './ui/DashPrimitives.jsx'
 
 function Accounts() {
   const [accounts, setAccounts] = useState([])
-  const [mode, setMode] = useState('mock')
-  const [logs, setLogs] = useState([])
+  const [driver, setDriver] = useState('dry-run')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const load = useCallback(async () => {
-    const [acc, lg] = await Promise.all([
-      api('/api/v1/admin/social-accounts'),
-      api('/api/v1/admin/publish-logs?limit=20'),
-    ])
-    return { acc, lg }
-  }, [])
-
-  const apply = useCallback(({ acc, lg }) => {
-    setAccounts(acc.accounts ?? [])
-    setMode(acc.publish_mode ?? 'mock')
-    setLogs(lg ?? [])
-  }, [])
+  const load = useCallback(async () => api('/api/v1/admin/social-accounts'), [])
 
   useEffect(() => {
     let alive = true
     load()
-      .then((res) => alive && apply(res))
+      .then((res) => {
+        if (!alive) return
+        setAccounts(res.accounts ?? [])
+        setDriver(res.driver ?? 'dry-run')
+      })
       .catch((err) => alive && setNote(err.message))
     return () => {
       alive = false
     }
-  }, [load, apply])
+  }, [load])
 
   async function run(label, task) {
     setBusy(true)
     setNote('')
     try {
       await task()
-      apply(await load())
+      const res = await load()
+      setAccounts(res.accounts ?? [])
       setNote(`${label} berhasil`)
+      toast(`${label} berhasil`, 'success')
     } catch (err) {
       setNote(`${label} gagal: ${err.message}`)
+      toast(`${label} gagal: ${err.message}`, 'error')
     } finally {
       setBusy(false)
     }
@@ -62,103 +45,91 @@ function Accounts() {
 
   const addAccount = (event) => {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
+    const formEl = event.currentTarget
+    const form = new FormData(formEl)
     run('Tambah akun', async () => {
       await api('/api/v1/admin/social-accounts', {
         method: 'POST',
         body: JSON.stringify({
           platform: form.get('platform'),
-          account_handle: form.get('account_handle'),
-          external_account_id: form.get('external_account_id'),
-          token_expires_at: form.get('token_expires_at'),
+          account_name: form.get('account_name'),
+          external_id: form.get('external_id'),
           access_token: form.get('access_token'),
         }),
       })
-      event.target.reset()
+      formEl.reset()
     })
   }
 
   const remove = (account) =>
-    run(`Hapus akun ${account.platform}`, () => api(`/api/v1/admin/social-accounts/${account.id}`, { method: 'DELETE' }))
+    run(`Cabut akun ${account.platform}`, () => api(`/api/v1/admin/social-accounts/${account.id}`, { method: 'DELETE' }))
 
   return (
-    <>
-      <Note text={note} />
-      <Panel title={`Akun media sosial · publish mode ${mode}`}>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap gap-2">
+        <Link
+          href="/dashboard/profile"
+          className="rounded-full px-4 py-2 min-h-[44px] inline-flex items-center font-sl-body text-sl-label font-semibold bg-sl-surface text-sl-muted border border-sl-border hover:text-sl-on-surface"
+        >
+          Profil Toko
+        </Link>
+        <Link
+          href="/dashboard/accounts"
+          className="rounded-full px-4 py-2 min-h-[44px] inline-flex items-center font-sl-body text-sl-label font-semibold bg-sl-dawn/70 text-sl-on-surface border border-sl-primary/40"
+        >
+          Akun Medsos
+        </Link>
+      </div>
+
+      <DashNote text={note} tone={note.includes('gagal') ? 'error' : 'info'} />
+
+      <DashPanel title="Akun Media Sosial" subtitle={`Driver publikasi aktif: ${driver}`}>
         {accounts.length === 0 ? (
-          <p className="text-sm text-slate-500">Belum ada akun.</p>
+          <p className="font-sl-body text-sl-body text-sl-muted">Belum ada akun media sosial terhubung.</p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="space-y-2.5">
             {accounts.map((account) => (
-              <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3">
-                <div className="text-sm">
-                  <p className="font-semibold text-slate-900">
-                    {account.platform} · {account.account_handle || '-'}
-                    <span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-semibold ${ACCOUNT_STATUS[account.status] ?? ''}`}>
-                      {account.status}
-                    </span>
+              <li
+                key={account.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-sl-md border border-sl-border bg-sl-neutral/50 p-3.5"
+              >
+                <div>
+                  <p className="font-sl-display text-sl-body font-bold text-sl-on-surface capitalize">
+                    {account.platform} · {account.account_name}
                   </p>
-                  <p className="text-xs text-slate-500">
-                    token {account.token_status || 'kosong'}
-                    {account.token_expires_at ? ` · kedaluwarsa ${account.token_expires_at}` : ''}
-                    {account.external_account_id ? ` · id ${account.external_account_id}` : ''}
+                  <p className="font-sl-body text-sl-label text-sl-muted">
+                    Status {account.status} · token {account.token_status || 'mock'} · id {account.external_id || '-'}
                   </p>
                 </div>
-                <button disabled={busy} onClick={() => remove(account)} className="rounded-lg border border-rose-300 px-3 py-1.5 text-sm font-semibold text-rose-700 disabled:opacity-50">
+                <button disabled={busy} onClick={() => remove(account)} className={dashBtnDanger}>
                   Cabut
                 </button>
               </li>
             ))}
           </ul>
         )}
-        <p className="text-xs text-slate-500">
-          {mode === 'meta'
-            ? 'Mode meta: token disimpan terenkripsi (AES-256-GCM) dan dipakai memanggil Meta Graph API.'
-            : 'Mode mock: token tidak dipakai memanggil API Meta, publish hanya menghasilkan remote id palsu.'}
+        <p className="font-sl-body text-sl-label text-sl-muted">
+          Mode saat ini {driver}: publish tidak memanggil API eksternal dan hanya mencatat remote ID simulasi.
         </p>
-      </Panel>
+      </DashPanel>
 
-      <Panel title="Riwayat publish (20 terakhir)">
-        {logs.length === 0 ? (
-          <p className="text-sm text-slate-500">Belum ada percobaan publish.</p>
-        ) : (
-          <ul className="space-y-2">
-            {logs.map((log) => (
-              <li key={log.id} className="rounded-lg border border-slate-200 px-3 py-2 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-900">
-                    post #{log.post_id} · {log.platform} · percobaan {log.attempt_no}
-                  </span>
-                  <span className={`rounded-full px-2 py-0.5 font-semibold ${LOG_STATUS[log.status] ?? ''}`}>
-                    {log.status}
-                    {log.response_code ? ` ${log.response_code}` : ''}
-                  </span>
-                </div>
-                {log.published_external_id && <p className="text-slate-600">id {log.published_external_id}</p>}
-                {log.error_message && <p className="text-rose-600">{log.error_message}</p>}
-                <p className="text-slate-400">{log.created_at}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
-
-      <Panel title="Tambah akun">
-        <form onSubmit={addAccount} className="grid gap-2 sm:grid-cols-2">
-          <select name="platform" className={input} defaultValue="instagram">
+      <DashPanel title="Tambah Akun Medsos">
+        <form onSubmit={addAccount} className="grid gap-3 sm:grid-cols-2">
+          <select name="platform" className={dashInput} defaultValue="instagram" aria-label="Platform">
             <option value="instagram">instagram</option>
             <option value="facebook">facebook</option>
           </select>
-          <input name="account_handle" required placeholder="@usaha" className={input} />
-          <input name="external_account_id" placeholder="IG user id / FB page id (opsional)" className={input} />
-          <input name="token_expires_at" placeholder="Token kedaluwarsa (RFC3339, opsional)" className={input} />
-          <input name="access_token" placeholder="Access token (opsional di mode mock)" className={input} />
-          <button disabled={busy} className={`sm:col-span-2 ${btnPrimary}`}>
-            Simpan akun
-          </button>
+          <input name="account_name" required placeholder="@usaha" className={dashInput} />
+          <input name="external_id" placeholder="ID akun (opsional)" className={dashInput} />
+          <input name="access_token" placeholder="Access token (opsional, mock)" className={dashInput} />
+          <div className="sm:col-span-2">
+            <button disabled={busy} className={dashBtnPrimary}>
+              Simpan akun
+            </button>
+          </div>
         </form>
-      </Panel>
-    </>
+      </DashPanel>
+    </div>
   )
 }
 
