@@ -27,7 +27,7 @@ function PublicBusiness({ slug }) {
         setMeta({
           title: `${item.name} - ${item.category || 'UMKM'} ${item.city ? `di ${item.city}` : ''}`.trim(),
           description: item.description || `Katalog menu dan promo terbaru ${item.name}.`,
-          image: imagePath ? `${API_BASE}/media/${imagePath}` : undefined,
+          image: imagePath ? `${API_BASE}/${imagePath.startsWith('posters/') ? 'posters' : 'media'}/${imagePath.replace(/^posters\//, '')}` : undefined,
           url: `${window.location.origin}/umkm/${item.slug}`,
         })
       })

@@ -79,9 +79,9 @@ func (s *Service) ListSocialAccounts(businessID int64) ([]models.SocialAccount, 
 	return out, rows.Err()
 }
 
-// DeleteSocialAccount mencabut akun medsos dari usaha.
-func (s *Service) DeleteSocialAccount(id int64) error {
-	res, err := s.Store.DB.Exec(`DELETE FROM social_accounts WHERE id = ?`, id)
+// DeleteSocialAccount mencabut akun medsos milik satu usaha (id usaha lain -> ErrNotFound).
+func (s *Service) DeleteSocialAccount(businessID, id int64) error {
+	res, err := s.Store.DB.Exec(`DELETE FROM social_accounts WHERE id = ? AND business_id = ?`, id, businessID)
 	if err != nil {
 		return err
 	}

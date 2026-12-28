@@ -198,3 +198,16 @@ Jalankan API dengan `WA_MODE=mock` (default). Seed usaha demo sudah punya `whats
 6. Profil tanpa nomor: `PUT /api/v1/admin/profile {...,"whatsapp":""}` → link jadi `disabled`, `profile_phone: ""`, `synced: false`; `POST /api/v1/admin/whatsapp/link` → 400 "isi nomor WhatsApp di Profil Usaha dulu".
 7. Jejak perubahan: `admin_audit_logs` punya baris `action = wa_link_sync` dengan catatan `nomor WA berubah: <lama> -> <baru>`; `whatsapp_message_logs` punya baris `message_type = system`, `status = synced`, `payload_summary` berisi nomor lama → baru.
 8. UI `/dashboard/settings`: nomor profil tampil read-only + badge "Tersinkron dengan Profil" + link "Ubah di Profil Usaha"; tidak ada input nomor terpisah. Tanpa nomor profil → peringatan merah + tombol verifikasi tidak muncul. `/dashboard/profile`: input WhatsApp menampilkan hint nomor akan disimpan sebagai `628xx` dan perubahan memicu verifikasi ulang. Tanpa overflow horizontal di 390px.
+
+## 14. Hardening keamanan (audit 28 Dec 2026)
+
+1. `curl -i http://localhost:3000/media/.ai_vault_secret` -> 404; `curl -i http://localhost:3000/media/sellora.db` -> 404; file upload -> 200 di `/media/<file>`; poster -> 200 di `/posters/<file>`.
+2. Secret vault tidak ada lagi di `data/.ai_vault_secret`; ada di `~/.hermes/secrets/sellora_ai_vault_secret` (0600). Rotasi: `go run ./cmd/vault-reencrypt -db ../data/sellora.db -old <lama> -new <baru>`.
+3. Login usaha lain lalu `DELETE /api/v1/admin/social-accounts/<id milik usaha 1>` -> 404, akun usaha 1 tetap ada.
+4. Instance `APP_ENV=prod WA_MODE=live WA_APP_SECRET=<x>`: `POST /api/v1/whatsapp/webhook` tanpa header / header salah -> 401; header `X-Hub-Signature-256: sha256=<hmac>` benar -> lolos (403 untuk nomor tak terhubung). `WA_MODE=mock APP_ENV=prod` -> mock dipaksa live (unsigned -> 401).
+5. Login username tak ada vs password salah -> body 401 identik: `{"error":"unauthorized","message":"input tidak valid: kredensial salah"}`.
+6. Login benar setelah migrasi -> `businesses.password_hash` jadi `bcrypt$...`; token sesi lama (`expires_at=''`) -> 401 "sesi kedaluwarsa"; sesi baru `expires_at` +7 hari.
+7. Login salah 10x untuk slug sama -> 401 x10, ke-11 -> 429.
+8. `POST /api/v1/admin/whatsapp/link` 4x berturut -> 201, 201, 201, 429.
+9. Header keamanan ada di respons: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Content-Security-Policy`.
+10. `go test ./...`, `go vet ./...`, `npx vite build` lolos.

@@ -2,9 +2,13 @@
 package httpapi
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
@@ -45,12 +49,32 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 
 	app.Use(recover.New())
 	app.Use(logger.New())
+	// Header keamanan dasar (pengganti helmet, tanpa dependensi tambahan).
+	app.Use(func(c *fiber.Ctx) error {
+		c.Set("X-Content-Type-Options", "nosniff")
+		c.Set("X-Frame-Options", "DENY")
+		c.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		c.Set("Content-Security-Policy", "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+		return c.Next()
+	})
+	// Tolak path berisi segmen dotfile (.env, .ai_vault_secret, .git) sebelum static.
+	app.Use(func(c *fiber.Ctx) error {
+		for _, seg := range strings.Split(c.Path(), "/") {
+			if strings.HasPrefix(seg, ".") {
+				return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "not_found", "message": "tidak ditemukan"})
+			}
+		}
+		return c.Next()
+	})
 	app.Use(cors.New(cors.Config{
 		AllowOrigins: cfg.CORSOrigins,
 		AllowHeaders: "Origin, Content-Type, Accept, Authorization",
 	}))
 
-	app.Static("/media", cfg.DataDir)
+	// Hanya uploads/ yang publik lewat /media; poster lewat /posters.
+	// DATA_DIR (sellora.db, secret vault) tidak pernah tersaji.
+	app.Static("/media", cfg.UploadsDir())
+	app.Static("/posters", cfg.PostersDir())
 
 	app.Get("/", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{"name": "Sellora API", "status": "ok"})
@@ -87,7 +111,11 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 		if desc == "" {
 			desc = "Katalog menu dan promo terbaru " + item.Name + " di " + item.City
 		}
-		image := cfg.PublicBaseURL + "/media/" + strings.TrimPrefix(item.PosterOrLogoPath(), "/")
+		imageRel := strings.TrimPrefix(item.PosterOrLogoPath(), "/")
+		image := cfg.PublicBaseURL + "/media/" + imageRel
+		if strings.HasPrefix(imageRel, "posters/") {
+			image = cfg.PublicBaseURL + "/posters/" + strings.TrimPrefix(imageRel, "posters/")
+		}
 		target := shareBase + "/umkm/" + item.Slug
 		html := `<!doctype html><html lang="id"><head><meta charset="utf-8">
 <title>` + esc(title) + `</title>
@@ -156,6 +184,7 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 
 	// --- login admin UMKM ---
 
+	loginLimiter := newRateLimiter(10, 5*time.Minute)
 	api.Post("/auth/login", func(c *fiber.Ctx) error {
 		var in struct {
 			Slug     string `json:"slug"`
@@ -164,10 +193,15 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 		if err := c.BodyParser(&in); err != nil {
 			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
 		}
+		limitKey := c.IP() + "|" + strings.ToLower(strings.TrimSpace(in.Slug))
+		if !loginLimiter.allow(limitKey) {
+			return fiber.NewError(fiber.StatusTooManyRequests, "terlalu banyak percobaan login, coba lagi beberapa menit")
+		}
 		session, business, err := svc.Login(in.Slug, in.Password)
 		if err != nil {
 			return fiber.NewError(fiber.StatusUnauthorized, err.Error())
 		}
+		loginLimiter.reset(limitKey)
 		return c.JSON(fiber.Map{"data": fiber.Map{
 			"token": session.Token, "role": session.Role, "name": session.Name, "business": business,
 		}})
@@ -222,7 +256,19 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 	// --- WhatsApp webhook (Tahap 9): approval 1/2/3 + quick-upload media ---
 	// Payload: {from, message, message_id?, media_url?, media_base64?, media_mime?}
 	// provider_message_id (message_id) idempoten: kiriman ulang tidak diproses dua kali.
+	// Mode live wajib signature X-Hub-Signature-256 (HMAC-SHA256 raw body, WA_APP_SECRET).
+	waMode := cfg.WAMode
+	if waMode == "mock" && cfg.AppEnv != "dev" {
+		waMode = "live"
+	}
+	waWebhookLimiter := newRateLimiter(60, time.Minute)
 	api.Post("/whatsapp/webhook", func(c *fiber.Ctx) error {
+		if !waWebhookLimiter.allow(c.IP()) {
+			return fiber.NewError(fiber.StatusTooManyRequests, "terlalu banyak permintaan webhook")
+		}
+		if waMode == "live" && !validWASignature(c.Body(), c.Get("X-Hub-Signature-256"), cfg.WAAppSecret) {
+			return fiber.NewError(fiber.StatusUnauthorized, "signature webhook WhatsApp tidak valid")
+		}
 		var in service.WAInbound
 		if err := c.BodyParser(&in); err != nil {
 			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
@@ -288,6 +334,26 @@ func requireSuperAdmin(svc *service.Service) fiber.Handler {
 		c.Locals("actor", session.Name)
 		return c.Next()
 	}
+}
+
+// validWASignature: cek header X-Hub-Signature-256 = "sha256=" + hex(HMAC-SHA256(secret, rawBody)).
+// Secret kosong dianggap tidak valid (gagal tertutup, bukan terbuka).
+func validWASignature(body []byte, header, secret string) bool {
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		return false
+	}
+	header = strings.TrimSpace(header)
+	if len(header) < 8 || !strings.EqualFold(header[:7], "sha256=") {
+		return false
+	}
+	got, err := hex.DecodeString(strings.TrimSpace(header[7:]))
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(body)
+	return hmac.Equal(got, mac.Sum(nil))
 }
 
 func bearerToken(raw string) string {

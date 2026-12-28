@@ -174,7 +174,7 @@ Semua perpindahan status konten tercatat di `approval_logs`; aksi admin di `admi
 
 ## Auto-post scheduler & social publisher
 
-Alur: `draft → approved → scheduled → publishing → posted` (gagal → `failed` → `retry` → `scheduled`). Tabel `content_posts` menyimpan `attempts`, `max_retries`, `next_retry_at`, `idempotency_key`, `locked_at`, `posted_at`; `social_accounts` menyimpan `account_handle`, `external_account_id`, `token_encrypted` (AES-256-GCM via `AI_VAULT_SECRET`/`data/.ai_vault_secret`), `token_expires_at`, `status` (`connected|expired|disconnected`); `social_publish_logs` mencatat tiap percobaan (`attempt_no`, `status`, `request_summary`, `response_code`, `error_message`, `published_external_id`).
+Alur: `draft → approved → scheduled → publishing → posted` (gagal → `failed` → `retry` → `scheduled`). Tabel `content_posts` menyimpan `attempts`, `max_retries`, `next_retry_at`, `idempotency_key`, `locked_at`, `posted_at`; `social_accounts` menyimpan `account_handle`, `external_account_id`, `token_encrypted` (AES-256-GCM via `AI_VAULT_SECRET`/`~/.hermes/secrets/sellora_ai_vault_secret`), `token_expires_at`, `status` (`connected|expired|disconnected`); `social_publish_logs` mencatat tiap percobaan (`attempt_no`, `status`, `request_summary`, `response_code`, `error_message`, `published_external_id`).
 
 - **Adapter** (`internal/social`): `PUBLISH_MODE=mock` (default) → `MockPublisherAdapter` (validasi caption + gambar, latensi `PUBLISH_MOCK_LATENCY_MS`, `FORCE_FAIL_RATE` untuk uji retry, id `mock-<platform>-<post>-<acak>`); `PUBLISH_MODE=meta` → `MetaGraphPublisherAdapter` (IG `/media` → `/media_publish`, FB `/photos`; token kosong/kedaluwarsa/`external_account_id` kosong → error 401/400 terkontrol, tanpa crash).
 - **Worker** (`cmd/worker`): tiap `QUEUE_POLL_SECONDS` memanggil `PublishDue` — ambil `scheduled` yang `scheduled_at <= now()`, `next_retry_at` kosong/lewat, usaha `verified`; klaim atomik `UPDATE … WHERE status='scheduled'` (rows=1) → `publishing` supaya dua worker tidak dobel; `publishing` yang lock-nya > 5 menit dipulihkan ke `scheduled`.
@@ -188,10 +188,15 @@ Alur: `draft → approved → scheduled → publishing → posted` (gagal → `f
 - `DATA_DIR`, `DB_PATH` — folder data runtime dan berkas SQLite
 - `QUEUE_POLL_SECONDS` — interval polling worker
 - `AI_MODE` (`mock` | `live`), `AI_MONTHLY_QUOTA` (default 30 generate/UMKM/bulan) — bisa dioverride dari panel `/admin/ai`
-- `AI_VAULT_SECRET` — secret enkripsi API key AI (AES-256-GCM); kosong = dibuat file acak `data/.ai_vault_secret`
+- `AI_VAULT_SECRET` — secret enkripsi API key AI + token medsos (AES-256-GCM); kosong = file acak `~/.hermes/secrets/sellora_ai_vault_secret` (file lama di `data/.ai_vault_secret` dipindahkan otomatis). Rotasi: `go run ./cmd/vault-reencrypt -db ../data/sellora.db -old <lama> -new <baru>` lalu set `AI_VAULT_SECRET=<baru>` dan restart; ganti juga API key di `/admin/ai`
 - `ALLOW_MOCK_FALLBACK` (default `true`) — kalau semua provider AI gagal, turun ke mock terstruktur
 - `LLM_PROVIDER` (`mock` | `gemini` | `openai` | `openrouter`), `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` — `AI_MODE=live` + key terisi = panggil LLM asli (structured output JSON + validasi + retry 3x); key kosong / mode `mock` = otomatis fallback ke mock
 - `PUBLISH_MODE` (`mock` | `meta`, default `mock`), `PUBLISH_MOCK_LATENCY_MS` (150), `FORCE_FAIL_RATE` (0..1, khusus mock), `PUBLISH_MAX_RETRIES` (3), `PUBLISH_RETRY_BASE_SECONDS` (60), `META_GRAPH_VERSION` (`v21.0`)
+- `APP_ENV` (`dev` | `prod`, default `dev`) — di luar `dev`: `WA_MODE=mock` dipaksa `live` dan `CORS_ORIGINS="*"` diabaikan
+- `WA_APP_SECRET` — app secret Meta; wajib saat `WA_MODE=live`: webhook menolak (401) tanpa `X-Hub-Signature-256` yang cocok (HMAC-SHA256 raw body)
+- `WA_RATE_LIMIT_PER_HOUR` (20) outbound per UMKM; OTP maks 3/jam per UMKM; inbound webhook maks 30/menit per nomor + 60/menit per IP
+- Auth: password bcrypt (rehash otomatis dari hash lama saat login), sesi kedaluwarsa 7 hari (`sessions.expires_at`, di-prune worker), login maks 10 percobaan gagal/5 menit per IP+slug
+- Static: `/media` hanya `uploads/`, `/posters` hanya `posters/`; path berisi segmen dotfile ditolak 404; `DATA_DIR` (DB, secret) tidak pernah tersaji
 - `MEDIA_PROVIDER` (`mock`), `SOCIAL_DRIVER` (`dry-run`, alias lama → `PUBLISH_MODE=mock`), `AUTO_POST_DRY_RUN`
 - `META_*`, `IG_ACCESS_TOKEN`, `FB_PAGE_ACCESS_TOKEN`, `FB_PAGE_ID` — disiapkan untuk fase integrasi Meta
 

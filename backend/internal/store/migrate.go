@@ -16,6 +16,15 @@ import (
 // penuh tiap tabel, aman karena barisnya sedikit; pindah ke ALTER TABLE kalau
 // tabel sudah besar.
 func migrate(conn *sql.DB, dbPath string) error {
+	// sessions dapat kolom expires_at (sesi login kedaluwarsa 7 hari).
+	// Index dibuat di sini (bukan schema.sql) karena schema dijalankan sebelum
+	// migrasi; DB lama belum punya kolom expires_at.
+	if err := rebuild(conn, "sessions", "sessions_new", nil); err != nil {
+		return err
+	}
+	if _, err := conn.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)`); err != nil {
+		return err
+	}
 	// products dapat kolom review_status (menu dari WhatsApp masuk 'need_review').
 	if err := rebuild(conn, "products", "products_new", nil); err != nil {
 		return err

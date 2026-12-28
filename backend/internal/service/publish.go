@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand"
 	"path/filepath"
 	"strings"
 	"time"
@@ -107,6 +108,11 @@ func (s *Service) publishClaimed(ctx context.Context, postID int64, actor string
 		return out
 	}
 	key := s.idemKey(post)
+	// Retry manual: pakai key baru yang sudah disiapkan RetryPost supaya tidak
+	// bentrok dengan log lama dan provider non-idempoten tidak dobel posting.
+	if strings.HasPrefix(post.IdempotencyKey, "manual-") {
+		key = post.IdempotencyKey + "-" + post.Platform
+	}
 	_, _ = s.Store.DB.Exec(`UPDATE content_posts SET idempotency_key = ? WHERE id = ?`, key, postID)
 
 	// Idempotency: kalau kombinasi ini sudah sukses, jangan kirim ulang.
@@ -191,6 +197,10 @@ func (s *Service) failPublish(post models.Post, actor string, manual bool, key s
 		if backoff > time.Hour {
 			backoff = time.Hour
 		}
+		// Jitter 0..25% biar banyak post gagal tidak retry serempak.
+		if extra := backoff / 4; extra > 0 {
+			backoff += time.Duration(rand.Int63n(int64(extra) + 1))
+		}
 		next := time.Now().UTC().Add(backoff).Format(time.RFC3339)
 		_, _ = s.Store.DB.Exec(`UPDATE content_posts SET status = ?, error_message = ?, next_retry_at = ?, locked_at = '', updated_at = ?
 			WHERE id = ?`, models.StatusScheduled, msg, next, now(), post.ID)
@@ -261,7 +271,8 @@ func (s *Service) RetryPost(postID int64, actor string) (models.Post, error) {
 		return models.Post{}, fmt.Errorf("%w: hanya post failed yang bisa di-retry (status: %s)", ErrInvalid, post.Status)
 	}
 	if _, err := s.Store.DB.Exec(`UPDATE content_posts SET status = ?, attempts = 0, next_retry_at = '', error_message = '',
-		locked_at = '', updated_at = ? WHERE id = ?`, models.StatusScheduled, now(), postID); err != nil {
+		locked_at = '', idempotency_key = ?, updated_at = ? WHERE id = ?`,
+		models.StatusScheduled, "manual-"+randomName(), now(), postID); err != nil {
 		return models.Post{}, err
 	}
 	if err := s.addLog(postID, actorOr(actor), models.StatusFailed, models.StatusScheduled, "retry manual"); err != nil {

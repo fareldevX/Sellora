@@ -112,7 +112,17 @@ func (s *Service) WALinkByBusiness(businessID int64) (WALink, error) {
 // Mode mock mengembalikan kode di respons supaya bisa diuji lokal; mode live tidak.
 // RequestWAOTP memakai nomor dari Profil UMKM (single source of truth):
 // simpan sebagai pending_verify lalu kirim kode 6 digit via WA.
+var (
+	// waOTPLimiter: maks 3 permintaan kode verifikasi per usaha per jam.
+	waOTPLimiter = newLimiter(3, time.Hour)
+	// waInboundLimiter: maks 30 pesan masuk per nomor pengirim per menit.
+	waInboundLimiter = newLimiter(30, time.Minute)
+)
+
 func (s *Service) RequestWAOTP(ctx context.Context, businessID int64) (WALink, error) {
+	if !waOTPLimiter.allow(strconv.FormatInt(businessID, 10)) {
+		return WALink{}, fmt.Errorf("%w: permintaan kode verifikasi terlalu sering (maks 3 per jam)", ErrQuota)
+	}
 	business, err := s.GetBusiness(businessID)
 	if err != nil {
 		return WALink{}, err
@@ -410,6 +420,10 @@ func (s *Service) HandleWAInbound(ctx context.Context, in WAInbound) (WAInboundR
 	}
 
 	phone := normalizePhoneID(in.From)
+	if !waInboundLimiter.allow(phone) {
+		_, _ = s.insertWALog(0, nil, "inbound", providerID, "system", "rate limit inbound: "+truncateText(phone, 20), "rate_limited")
+		return WAInboundResult{Action: "rate_limited", Status: "rate_limited"}, fmt.Errorf("%w: terlalu banyak pesan dari nomor ini", ErrQuota)
+	}
 	link, err := s.waLinkByPhone(phone)
 	if err != nil {
 		_, _ = s.insertWALog(0, nil, "inbound", providerID, "system", "nomor tidak terhubung: "+truncateText(phone, 20), "rejected")

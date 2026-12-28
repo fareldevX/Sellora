@@ -152,6 +152,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   business_id INTEGER REFERENCES businesses(id) ON DELETE CASCADE,
   role        TEXT NOT NULL DEFAULT 'UMKM_OWNER',
   actor_name  TEXT NOT NULL DEFAULT '',
+  expires_at  TEXT NOT NULL DEFAULT '',
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 

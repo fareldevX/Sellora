@@ -66,26 +66,51 @@ func Open(key []byte, enc string) (string, error) {
 	return string(plain), nil
 }
 
-// LoadSecret ambil secret dari env; kalau kosong pakai / buat file lokal.
-// filePath ditulis balik supaya pemanggil bisa log lokasinya.
+// LoadSecret ambil secret dari env. Kalau kosong: pakai file di luar DATA_DIR
+// (~/.hermes/secrets/sellora_ai_vault_secret); file lama di DATA_DIR masih
+// dibaca sekali lalu dipindahkan supaya tidak ikut tersaji route statis.
 func LoadSecret(dataDir, fromEnv string) (secret, filePath string, err error) {
 	if s := strings.TrimSpace(fromEnv); s != "" {
 		return s, "", nil
 	}
-	path := filepath.Join(dataDir, ".ai_vault_secret")
-	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) >= 32 {
-		return strings.TrimSpace(string(b)), path, nil
+	path := ""
+	if home, herr := os.UserHomeDir(); herr == nil && home != "" {
+		path = filepath.Join(home, ".hermes", "secrets", "sellora_ai_vault_secret")
+		if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) >= 32 {
+			return strings.TrimSpace(string(b)), path, nil
+		}
+	}
+	legacy := filepath.Join(dataDir, ".ai_vault_secret")
+	if b, err := os.ReadFile(legacy); err == nil && len(strings.TrimSpace(string(b))) >= 32 {
+		sec := strings.TrimSpace(string(b))
+		if path != "" {
+			if werr := writeSecret(path, sec); werr == nil {
+				_ = os.Remove(legacy)
+				return sec, path, nil
+			}
+		}
+		return sec, legacy, nil
 	}
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", "", fmt.Errorf("buat secret vault: %w", err)
 	}
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
-		return "", "", err
-	}
 	secret = hex.EncodeToString(buf)
-	if err := os.WriteFile(path, []byte(secret), 0o600); err != nil {
+	if path != "" {
+		if err := writeSecret(path, secret); err == nil {
+			return secret, path, nil
+		}
+	}
+	// fallback terakhir: file di DATA_DIR (mis. HOME tidak bisa ditulis).
+	if err := os.WriteFile(legacy, []byte(secret), 0o600); err != nil {
 		return "", "", err
 	}
-	return secret, path, nil
+	return secret, legacy, nil
+}
+
+func writeSecret(path, secret string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(secret), 0o600)
 }

@@ -44,6 +44,12 @@ func New(cfg config.Config, st *store.Store, logger *log.Logger) *Service {
 	if logger == nil {
 		logger = log.Default()
 	}
+	// Mode mock WA hanya boleh di APP_ENV=dev; di luar itu paksa live
+	// (tanpa WA_TOKEN pengiriman akan gagal, bukan diam-diam sukses palsu).
+	if cfg.WAMode == "mock" && cfg.AppEnv != "dev" {
+		logger.Printf("wa: WA_MODE=mock ditolak karena APP_ENV=%s (bukan dev); dipaksa live", cfg.AppEnv)
+		cfg.WAMode = "live"
+	}
 	s := &Service{
 		Cfg:       cfg,
 		Store:     st,
@@ -75,9 +81,15 @@ func now() string { return time.Now().UTC().Format(time.RFC3339) }
 // thisMonth dipakai hitungan statistik bulan berjalan (format YYYY-MM, zona Jakarta).
 func thisMonth() string { return time.Now().In(jakartaZone()).Format("2006-01") }
 
+// mediaURL: berkas di posters/ disajikan route /posters (bukan /media) supaya
+// /media cukup menyajikan uploads/ dan DB/vault tidak pernah ikut tersaji.
 func (s *Service) mediaURL(rel string) string {
 	if rel == "" {
 		return ""
+	}
+	rel = strings.TrimPrefix(rel, "/")
+	if strings.HasPrefix(rel, "posters/") {
+		return s.Cfg.PublicBaseURL + "/posters/" + strings.TrimPrefix(rel, "posters/")
 	}
 	return s.Cfg.PublicBaseURL + "/media/" + rel
 }

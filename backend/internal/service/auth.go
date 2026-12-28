@@ -8,6 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
 
 	"sellora/api/internal/models"
 )
@@ -26,15 +29,27 @@ type Session struct {
 	BusinessID int64  `json:"business_id,omitempty"`
 }
 
-// hashPassword menyimpan password sebagai "sha256$<salt>$<hex>".
-// ponytail: sha256+salt cukup untuk login MVP; ganti ke argon2/bcrypt kalau sudah publik.
+// hashPassword menyimpan password sebagai "bcrypt$<hash bcrypt>".
+// Hash format lama (sha256$salt$hex) masih diterima verifikasi dan di-rehash
+// otomatis saat login berhasil.
 func hashPassword(password string) string {
+	if h, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost); err == nil {
+		return "bcrypt$" + string(h)
+	}
+	return legacyHashPassword(password)
+}
+
+// legacyHashPassword: format lama "sha256$<salt>$<hex>" (hanya untuk password >72 byte).
+func legacyHashPassword(password string) string {
 	salt := randomName()[:16]
 	sum := sha256.Sum256([]byte(salt + ":" + password))
 	return "sha256$" + salt + "$" + hex.EncodeToString(sum[:])
 }
 
 func verifyPassword(stored, password string) bool {
+	if strings.HasPrefix(stored, "bcrypt$") {
+		return bcrypt.CompareHashAndPassword([]byte(strings.TrimPrefix(stored, "bcrypt$")), []byte(password)) == nil
+	}
 	parts := strings.Split(stored, "$")
 	if len(parts) != 3 || parts[0] != "sha256" {
 		return false
@@ -42,6 +57,8 @@ func verifyPassword(stored, password string) bool {
 	sum := sha256.Sum256([]byte(parts[1] + ":" + password))
 	return subtle.ConstantTimeCompare([]byte(hex.EncodeToString(sum[:])), []byte(parts[2])) == 1
 }
+
+func needsRehash(stored string) bool { return !strings.HasPrefix(stored, "bcrypt$") }
 
 // SetPassword mengisi password login admin untuk satu usaha.
 func (s *Service) SetPassword(businessID int64, password string) error {
@@ -81,7 +98,10 @@ func (s *Service) Login(identifier, password string) (Session, *models.Business,
 	err := s.Store.DB.QueryRow(`SELECT id, password_hash FROM businesses WHERE slug = ?`, slugify(ident)).Scan(&id, &hash)
 	if err == nil {
 		if !verifyPassword(hash, password) {
-			return Session{}, nil, fmt.Errorf("%w: password salah", ErrInvalid)
+			return Session{}, nil, fmt.Errorf("%w: kredensial salah", ErrInvalid)
+		}
+		if needsRehash(hash) {
+			_, _ = s.Store.DB.Exec(`UPDATE businesses SET password_hash = ?, updated_at = ? WHERE id = ?`, hashPassword(password), now(), id)
 		}
 		business, err := s.GetBusiness(id)
 		if err != nil {
@@ -102,13 +122,16 @@ func (s *Service) Login(identifier, password string) (Session, *models.Business,
 	err = s.Store.DB.QueryRow(`SELECT name, password_hash FROM platform_admins WHERE username = ?`,
 		strings.ToLower(ident)).Scan(&name, &adminHash)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Session{}, nil, fmt.Errorf("%w: akun %q tidak ditemukan", ErrInvalid, ident)
+		return Session{}, nil, fmt.Errorf("%w: kredensial salah", ErrInvalid)
 	}
 	if err != nil {
 		return Session{}, nil, err
 	}
 	if !verifyPassword(adminHash, password) {
-		return Session{}, nil, fmt.Errorf("%w: password salah", ErrInvalid)
+		return Session{}, nil, fmt.Errorf("%w: kredensial salah", ErrInvalid)
+	}
+	if needsRehash(adminHash) {
+		_, _ = s.Store.DB.Exec(`UPDATE platform_admins SET password_hash = ? WHERE username = ?`, hashPassword(password), strings.ToLower(ident))
 	}
 	session, err := s.newSession(models.RoleSuperAdmin, 0, name)
 	if err != nil {
@@ -123,8 +146,17 @@ func (s *Service) newSession(role string, businessID int64, actorName string) (S
 	if businessID > 0 {
 		biz = businessID
 	}
-	if _, err := s.Store.DB.Exec(`INSERT INTO sessions (token, business_id, role, actor_name, created_at) VALUES (?, ?, ?, ?, ?)`,
-		token, biz, role, actorName, now()); err != nil {
+	ts := time.Now().UTC()
+	expires := ts.Add(sessionTTL).Format(time.RFC3339)
+	// Rotasi: login baru membatalkan sesi lama milik akun yang sama.
+	if businessID > 0 {
+		_, _ = s.Store.DB.Exec(`DELETE FROM sessions WHERE business_id = ? AND role = ?`, businessID, role)
+	} else {
+		_, _ = s.Store.DB.Exec(`DELETE FROM sessions WHERE business_id IS NULL AND role = ?`, role)
+	}
+	_, _ = s.Store.DB.Exec(`DELETE FROM sessions WHERE expires_at != '' AND expires_at < ?`, ts.Format(time.RFC3339))
+	if _, err := s.Store.DB.Exec(`INSERT INTO sessions (token, business_id, role, actor_name, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		token, biz, role, actorName, expires, ts.Format(time.RFC3339)); err != nil {
 		return Session{}, err
 	}
 	return Session{Token: token, Role: role, Name: actorName, BusinessID: businessID}, nil
@@ -175,16 +207,31 @@ func (s *Service) SessionByToken(token string) (Session, error) {
 	}
 	var sess Session
 	var businessID sql.NullInt64
-	err := s.Store.DB.QueryRow(`SELECT token, business_id, role, actor_name FROM sessions WHERE token = ?`, token).
-		Scan(&sess.Token, &businessID, &sess.Role, &sess.Name)
+	var expiresAt string
+	err := s.Store.DB.QueryRow(`SELECT token, business_id, role, actor_name, expires_at FROM sessions WHERE token = ?`, token).
+		Scan(&sess.Token, &businessID, &sess.Role, &sess.Name, &expiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, fmt.Errorf("%w: sesi tidak valid, silakan login lagi", ErrInvalid)
 	}
 	if err != nil {
 		return Session{}, err
 	}
+	// Sesi tanpa expires_at (data lama) atau lewat waktu dianggap kedaluwarsa.
+	if t, perr := time.Parse(time.RFC3339, expiresAt); perr != nil || !t.After(time.Now()) {
+		_, _ = s.Store.DB.Exec(`DELETE FROM sessions WHERE token = ?`, token)
+		return Session{}, fmt.Errorf("%w: sesi kedaluwarsa, silakan login lagi", ErrInvalid)
+	}
 	sess.BusinessID = businessID.Int64
 	return sess, nil
+}
+
+// sessionTTL: umur sesi login. ponytail: 7 hari tetap, belum sliding renewal.
+const sessionTTL = 7 * 24 * time.Hour
+
+// PruneSessions menghapus sesi kedaluwarsa (dipanggil worker tiap tick).
+func (s *Service) PruneSessions() error {
+	_, err := s.Store.DB.Exec(`DELETE FROM sessions WHERE expires_at = '' OR expires_at < ?`, now())
+	return err
 }
 
 // BusinessByToken mengembalikan usaha pemilik token sesi (hanya untuk role UMKM_OWNER).

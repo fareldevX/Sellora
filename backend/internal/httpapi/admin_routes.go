@@ -432,7 +432,7 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 		if err != nil {
 			return err
 		}
-		if err := svc.DeleteSocialAccount(id); err != nil {
+		if err := svc.DeleteSocialAccount(businessID(c), id); err != nil {
 			return err
 		}
 		return c.JSON(fiber.Map{"data": fiber.Map{"ok": true}})

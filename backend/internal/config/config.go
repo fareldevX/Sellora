@@ -11,6 +11,7 @@ import (
 )
 
 type Config struct {
+	AppEnv        string // dev | prod (default dev untuk lokal)
 	Host          string
 	Port          int
 	CORSOrigins   string
@@ -44,7 +45,8 @@ type Config struct {
 	WAPhoneID     string
 	WAToken       string
 	WAGraphVer    string
-	WARatePerHour int // batas pesan keluar per UMKM per jam
+	WAAppSecret   string // app secret Meta untuk verifikasi X-Hub-Signature-256 (wajib mode live)
+	WARatePerHour int    // batas pesan keluar per UMKM per jam
 }
 
 func Load() Config {
@@ -53,9 +55,10 @@ func Load() Config {
 	dataDir := env("DATA_DIR", "../data")
 
 	return Config{
+		AppEnv:        strings.ToLower(env("APP_ENV", "dev")),
 		Host:          env("HOST", "0.0.0.0"),
 		Port:          intEnv("PORT", 3000),
-		CORSOrigins:   env("CORS_ORIGINS", "http://localhost:5173"),
+		CORSOrigins:   corsOrigins(env("CORS_ORIGINS", "http://localhost:5173"), strings.ToLower(env("APP_ENV", "dev"))),
 		PublicBaseURL: strings.TrimRight(env("PUBLIC_BASE_URL", "http://localhost:3000"), "/"),
 		DataDir:       dataDir,
 		DBPath:        env("DB_PATH", filepath.Join(dataDir, "sellora.db")),
@@ -84,8 +87,29 @@ func Load() Config {
 		WAPhoneID:     env("WA_PHONE_NUMBER_ID", ""),
 		WAToken:       env("WA_ACCESS_TOKEN", ""),
 		WAGraphVer:    env("WA_GRAPH_VERSION", env("META_GRAPH_VERSION", "v21.0")),
+		WAAppSecret:   env("WA_APP_SECRET", ""),
 		WARatePerHour: intEnv("WA_RATE_LIMIT_PER_HOUR", 20),
 	}
+}
+
+// corsOrigins: trim per-origin; wildcard hanya boleh di luar dev kalau memang
+// diminta eksplisit (CORS_ORIGINS="*"); daftar kosong jatuh ke localhost dev.
+func corsOrigins(raw, appEnv string) string {
+	var out []string
+	for _, o := range strings.Split(raw, ",") {
+		o = strings.TrimSpace(o)
+		if o == "" {
+			continue
+		}
+		if o == "*" && appEnv != "dev" {
+			continue
+		}
+		out = append(out, o)
+	}
+	if len(out) == 0 {
+		return "http://localhost:5173"
+	}
+	return strings.Join(out, ",")
 }
 
 func (c Config) Addr() string { return c.Host + ":" + strconv.Itoa(c.Port) }
