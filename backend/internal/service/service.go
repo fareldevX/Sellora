@@ -701,7 +701,7 @@ func (s *Service) SchedulePost(postID int64, scheduledAt time.Time, actor, note 
 	if scheduledAt.IsZero() {
 		// Tanpa jam baru: pakai slot hasil rencana AI (hari_ke + jam_posting).
 		if strings.TrimSpace(post.ScheduledAt) == "" {
-			return models.Post{}, fmt.Errorf("%w: scheduled_at wajib diisi", ErrInvalid)
+			return models.Post{}, fmt.Errorf("%w: scheduled_at wajib diisi (post belum punya jadwal, pilih tanggal & jam dulu)", ErrInvalid)
 		}
 		when = post.ScheduledAt
 	} else {

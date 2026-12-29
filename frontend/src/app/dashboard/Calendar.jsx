@@ -18,6 +18,26 @@ import {
 
 const FILTERS = ['all', 'draft', 'approved', 'scheduled', 'posted', 'failed', 'archived']
 
+// Nilai untuk <input type="datetime-local"> (waktu lokal browser).
+function toLocalInput(iso) {
+  const d = new Date(iso)
+  if (!iso || Number.isNaN(d.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+// Default jadwal: pakai saran AI/slot (scheduled_at) kalau ada; kalau kosong
+// (mis. ide baru tanpa tanggal) pakai jam posting berikutnya supaya valid.
+function defaultSchedule(post) {
+  if (post.scheduled_at) return toLocalInput(post.scheduled_at)
+  const m = /^(\d{1,2}):(\d{2})$/.exec((post.post_time ?? '').trim())
+  if (!m) return ''
+  const d = new Date()
+  d.setHours(Number(m[1]), Number(m[2]), 0, 0)
+  if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1)
+  return toLocalInput(d.toISOString())
+}
+
 function Calendar({ business, onChanged }) {
   const [posts, setPosts] = useState([])
   const [templates, setTemplates] = useState([])
@@ -33,6 +53,7 @@ function Calendar({ business, onChanged }) {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [pendingArchive, setPendingArchive] = useState(null)
+  const [scheduleAt, setScheduleAt] = useState({})
 
   const verified = (business?.verification_status ?? 'verified') === 'verified'
   const load = useCallback(() => api('/api/v1/admin/posts'), [])
@@ -104,6 +125,16 @@ function Calendar({ business, onChanged }) {
         body: JSON.stringify({ days: 7, platform, template_code: templateCode }),
       }),
     )
+  }
+
+  const schedulePost = (post) => {
+    const value = scheduleAt[post.id] ?? defaultSchedule(post)
+    const when = new Date(value)
+    if (!value || Number.isNaN(when.getTime())) {
+      toast(`Pilih tanggal & jam jadwal post #${post.id} dulu`, 'error')
+      return
+    }
+    return action(post, 'schedule', 'Schedule', { scheduled_at: when.toISOString() })
   }
 
   const rejectPost = async (post) => {
@@ -338,9 +369,23 @@ function Calendar({ business, onChanged }) {
                       </button>
                     )}
                     {post.status === 'approved' && (
-                      <button disabled={busy} onClick={() => action(post, 'schedule', 'Schedule')} className={dashBtnDark}>
-                        Schedule
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                        <input
+                          type="datetime-local"
+                          aria-label={`Tanggal dan jam jadwal post #${post.id}`}
+                          value={scheduleAt[post.id] ?? defaultSchedule(post)}
+                          onChange={(e) => setScheduleAt({ ...scheduleAt, [post.id]: e.target.value })}
+                          className={dashInput}
+                        />
+                        <button
+                          type="button"
+                          disabled={busy || !(scheduleAt[post.id] ?? defaultSchedule(post))}
+                          onClick={() => schedulePost(post)}
+                          className={dashBtnDark}
+                        >
+                          Schedule
+                        </button>
+                      </div>
                     )}
                     {['approved', 'scheduled', 'failed'].includes(post.status) && (
                       <button

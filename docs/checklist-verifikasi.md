@@ -211,3 +211,12 @@ Jalankan API dengan `WA_MODE=mock` (default). Seed usaha demo sudah punya `whats
 8. `POST /api/v1/admin/whatsapp/link` 4x berturut -> 201, 201, 201, 429.
 9. Header keamanan ada di respons: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Content-Security-Policy`.
 10. `go test ./...`, `go vet ./...`, `npx vite build` lolos.
+
+## 15. Schedule konten: `scheduled_at` wajib (fix "Schedule post #8 gagal")
+
+1. Post `approved` dengan `scheduled_at` kosong (mis. post #8 ide baru, `day_index=0`): backend `POST /api/v1/admin/posts/8/schedule` body `{}` -> 400 `input tidak valid: scheduled_at wajib diisi (post belum punya jadwal, pilih tanggal & jam dulu)`.
+2. `scheduled_at` bukan RFC3339 (mis. `"besok pagi"`) -> 400 `scheduled_at harus RFC3339, contoh 2026-12-24T10:00:00Z`.
+3. Body valid `{"scheduled_at":"<ISO UTC>"}` -> 200, status `scheduled`, `scheduled_at` tersimpan UTC.
+4. UI `/dashboard/calendar`: tiap post `approved` punya input `datetime-local` (aria-label `Tanggal dan jam jadwal post #<id>`). Default: `scheduled_at` post kalau ada (post #6 -> `2027-01-02T17:00` lokal WIB), kalau kosong pakai `post_time` berikutnya (post #8 -> `2026-12-29T11:30`). Tombol Schedule disabled kalau input kosong.
+5. Klik Schedule post #8: Network payload `POST /api/v1/admin/posts/8/schedule` body `{"scheduled_at":"2026-12-29T04:30:00.000Z"}`, 1 request, 1 toast `Schedule post #8 berhasil`, status jadi `scheduled`.
+6. Error hanya 1 toast (`Schedule post #<id> gagal: <message>`), tidak ada toast ganda.
