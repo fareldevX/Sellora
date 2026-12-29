@@ -55,6 +55,13 @@ export async function uploadFile(file) {
   return body.data
 }
 
+// URL publik untuk file di DATA_DIR: posters/ -> /posters, uploads/ -> /media.
+export function mediaUrl(path) {
+  if (!path) return ''
+  if (path.startsWith('posters/')) return `${API}/posters/${path.slice('posters/'.length)}`
+  return `${API}/media/${path.replace(/^uploads\//, '')}`
+}
+
 export function rupiah(value) {
   return 'Rp' + Number(value ?? 0).toLocaleString('id-ID')
 }

@@ -459,7 +459,7 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 		}
 		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": fiber.Map{
 			"path": rel,
-			"url":  cfg.PublicBaseURL + "/media/" + rel,
+			"url":  svc.MediaURL(rel),
 		}})
 	})
 

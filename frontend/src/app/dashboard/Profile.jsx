@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { API_BASE, api, uploadFile } from '../../lib/api.js'
+import { api, mediaUrl, uploadFile } from '../../lib/api.js'
 import { toast } from '../../lib/toast.js'
 import { Link } from '../router.jsx'
 import { DashNote, DashPanel, dashBtnPrimary, dashInput } from './ui/DashPrimitives.jsx'
@@ -104,7 +104,7 @@ function Profile({ business, onSaved }) {
     }
   }
 
-  const logoUrl = form.logo_path ? `${API_BASE}/media/${form.logo_path}` : ''
+  const logoUrl = form.logo_path ? `${mediaUrl(form.logo_path)}` : ''
 
   return (
     <div className="flex flex-col gap-5">

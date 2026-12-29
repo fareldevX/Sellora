@@ -91,8 +91,13 @@ func (s *Service) mediaURL(rel string) string {
 	if strings.HasPrefix(rel, "posters/") {
 		return s.Cfg.PublicBaseURL + "/posters/" + strings.TrimPrefix(rel, "posters/")
 	}
+	// /media di-mount ke DATA_DIR/uploads, jadi prefix "uploads/" dibuang.
+	rel = strings.TrimPrefix(rel, "uploads/")
 	return s.Cfg.PublicBaseURL + "/media/" + rel
 }
+
+// MediaURL dipakai handler HTTP untuk URL publik file upload/poster.
+func (s *Service) MediaURL(rel string) string { return s.mediaURL(rel) }
 
 // ---------- businesses ----------
 

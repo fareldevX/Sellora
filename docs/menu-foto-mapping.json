@@ -1,0 +1,138 @@
+{
+  "catatan": "Manifest penggantian foto menu Sellora. Isi 'new_file' dengan nama file yang ditaruh di data/menu-photos/ (atau path absolut). Jangan ubah product_id/business_slug. Jalankan dry-run dulu: cd backend && go run ./cmd/menu-photo-swap -manifest ../docs/menu-foto-mapping.json ; lalu tambahkan -apply. Foto lama tidak dihapus.",
+  "staging_dir": "data/menu-photos",
+  "tool": "backend/cmd/menu-photo-swap",
+  "items": [
+    {
+      "product_id": 1,
+      "business_id": 1,
+      "business_slug": "warung-bu-sri",
+      "menu": "Nasi Jamblang Komplit",
+      "price": 15000,
+      "review_status": "approved",
+      "current_photo_path": "uploads/seed-menu-1.png",
+      "current_photo_exists": true,
+      "poster_cache": [
+        "posters/post-1.png",
+        "posters/post-7.png"
+      ],
+      "new_file": "",
+      "status": "menunggu_foto_asli"
+    },
+    {
+      "product_id": 2,
+      "business_id": 1,
+      "business_slug": "warung-bu-sri",
+      "menu": "Sate Ayam Bumbu Kacang",
+      "price": 20000,
+      "review_status": "approved",
+      "current_photo_path": "uploads/seed-menu-2.png",
+      "current_photo_exists": true,
+      "poster_cache": [
+        "posters/post-2.png"
+      ],
+      "new_file": "",
+      "status": "menunggu_foto_asli"
+    },
+    {
+      "product_id": 3,
+      "business_id": 1,
+      "business_slug": "warung-bu-sri",
+      "menu": "Mie Koclok Tegal",
+      "price": 12000,
+      "review_status": "approved",
+      "current_photo_path": "uploads/seed-menu-3.png",
+      "current_photo_exists": true,
+      "poster_cache": [
+        "posters/post-3.png",
+        "posters/post-8.png"
+      ],
+      "new_file": "",
+      "status": "menunggu_foto_asli"
+    },
+    {
+      "product_id": 4,
+      "business_id": 1,
+      "business_slug": "warung-bu-sri",
+      "menu": "Es Teh Manis Jumbo",
+      "price": 5000,
+      "review_status": "approved",
+      "current_photo_path": "uploads/seed-menu-4.png",
+      "current_photo_exists": true,
+      "poster_cache": [
+        "posters/post-4.png"
+      ],
+      "new_file": "",
+      "status": "menunggu_foto_asli"
+    },
+    {
+      "product_id": 5,
+      "business_id": 1,
+      "business_slug": "warung-bu-sri",
+      "menu": "Kopi Jahe Rempah",
+      "price": 8000,
+      "review_status": "approved",
+      "current_photo_path": "uploads/seed-menu-5.png",
+      "current_photo_exists": true,
+      "poster_cache": [
+        "posters/post-5.png"
+      ],
+      "new_file": "",
+      "status": "menunggu_foto_asli"
+    },
+    {
+      "product_id": 6,
+      "business_id": 1,
+      "business_slug": "warung-bu-sri",
+      "menu": "Paket Hemat Keluarga",
+      "price": 45000,
+      "review_status": "approved",
+      "current_photo_path": "uploads/seed-menu-6.png",
+      "current_photo_exists": true,
+      "poster_cache": [
+        "posters/post-6.png"
+      ],
+      "new_file": "",
+      "status": "menunggu_foto_asli"
+    },
+    {
+      "product_id": 7,
+      "business_id": 2,
+      "business_slug": "kedai-kopi-pelangi",
+      "menu": "Es Kopi Susu Gula Aren",
+      "price": 18000,
+      "review_status": "approved",
+      "current_photo_path": "uploads/seed-pending-menu-1.png",
+      "current_photo_exists": true,
+      "poster_cache": [],
+      "new_file": "",
+      "status": "menunggu_foto_asli"
+    },
+    {
+      "product_id": 8,
+      "business_id": 2,
+      "business_slug": "kedai-kopi-pelangi",
+      "menu": "Roti Bakar Coklat Keju",
+      "price": 15000,
+      "review_status": "approved",
+      "current_photo_path": "uploads/seed-pending-menu-2.png",
+      "current_photo_exists": true,
+      "poster_cache": [],
+      "new_file": "",
+      "status": "menunggu_foto_asli"
+    },
+    {
+      "product_id": 9,
+      "business_id": 1,
+      "business_slug": "warung-bu-sri",
+      "menu": "Bakwan goreng",
+      "price": 1500,
+      "review_status": "approved",
+      "current_photo_path": "uploads/12f6d6f630aff927.png",
+      "current_photo_exists": true,
+      "poster_cache": [],
+      "new_file": "",
+      "status": "menunggu_foto_asli"
+    }
+  ]
+}

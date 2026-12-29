@@ -111,11 +111,7 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 		if desc == "" {
 			desc = "Katalog menu dan promo terbaru " + item.Name + " di " + item.City
 		}
-		imageRel := strings.TrimPrefix(item.PosterOrLogoPath(), "/")
-		image := cfg.PublicBaseURL + "/media/" + imageRel
-		if strings.HasPrefix(imageRel, "posters/") {
-			image = cfg.PublicBaseURL + "/posters/" + strings.TrimPrefix(imageRel, "posters/")
-		}
+		image := svc.MediaURL(strings.TrimPrefix(item.PosterOrLogoPath(), "/"))
 		target := shareBase + "/umkm/" + item.Slug
 		html := `<!doctype html><html lang="id"><head><meta charset="utf-8">
 <title>` + esc(title) + `</title>

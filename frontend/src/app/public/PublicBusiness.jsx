@@ -6,7 +6,7 @@ import '@fontsource/jetbrains-mono/400.css'
 import '@fontsource/jetbrains-mono/600.css'
 
 import { useEffect, useMemo, useState } from 'react'
-import { api, API_BASE, rupiah } from '../../lib/api.js'
+import { api, mediaUrl, rupiah } from '../../lib/api.js'
 import { setMeta } from '../../lib/meta.js'
 import { navigate } from '../router.js'
 import { Link } from '../router.jsx'
@@ -99,7 +99,7 @@ function PublicBusiness({ slug }) {
         setMeta({
           title: `${item.name} - ${item.category || 'UMKM'} ${item.city ? `di ${item.city}` : ''}`.trim(),
           description: item.description || `Katalog menu dan promo terbaru ${item.name}.`,
-          image: imagePath ? `${API_BASE}/${imagePath.startsWith('posters/') ? 'posters' : 'media'}/${imagePath.replace(/^posters\//, '')}` : undefined,
+          image: imagePath ? mediaUrl(imagePath) : undefined,
           url: `${window.location.origin}/umkm/${item.slug}`,
         })
       })

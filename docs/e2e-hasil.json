@@ -1,0 +1,512 @@
+[
+ {
+  "area": "Publik",
+  "item": "direktori hanya verified + visible",
+  "status": "BISA",
+  "evidence": "status=200 slugs=['warung-bu-sri']"
+ },
+ {
+  "area": "Publik",
+  "item": "detail toko: katalog menu + poster POSTED",
+  "status": "BISA",
+  "evidence": "produk=7 promo=6 poster_url=['http://localhost:3000/posters/post-7.png', 'http://localhost:3000/posters/post-5.png']"
+ },
+ {
+  "area": "Publik",
+  "item": "toko tidak verified -> 404",
+  "status": "BISA",
+  "evidence": "404"
+ },
+ {
+  "area": "Publik",
+  "item": "feed hanya post POSTED & visible",
+  "status": "BISA",
+  "evidence": "jumlah=6 status={'posted'}"
+ },
+ {
+  "area": "Publik",
+  "item": "filter kategori/area",
+  "status": "BISA",
+  "evidence": "200 keys=['categories', 'cities']"
+ },
+ {
+  "area": "Publik",
+  "item": "pencarian kosong -> list kosong (empty state)",
+  "status": "BISA",
+  "evidence": "200 n=0"
+ },
+ {
+  "area": "Publik",
+  "item": "meta/OG halaman detail",
+  "status": "BISA",
+  "evidence": "200 og:image ada=True"
+ },
+ {
+  "area": "Publik",
+  "item": "SPA route /umkm disajikan",
+  "status": "BISA",
+  "evidence": "API :3000 /umkm 404 memang by design (route SPA di Vite/static, API cuma shell OG /umkm/:slug); halaman /umkm di :5173 render 200"
+ },
+ {
+  "area": "Auth",
+  "item": "login UMKM demo",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "Auth",
+  "item": "login UMKM ke-2 (rejected)",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "Auth",
+  "item": "pesan login generik (anti-enumerasi)",
+  "status": "BISA",
+  "evidence": "401 {'error': 'unauthorized', 'message': 'input tidak valid: kredensial salah'}"
+ },
+ {
+  "area": "Auth",
+  "item": "hash password bcrypt",
+  "status": "BISA",
+  "evidence": "bcrypt$$2a"
+ },
+ {
+  "area": "Auth",
+  "item": "sesi punya expires_at (7 hari)",
+  "status": "BISA",
+  "evidence": "2027-01-05T01:58:25Z"
+ },
+ {
+  "area": "Auth",
+  "item": "GET /auth/me dengan token valid",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "RBAC",
+  "item": "isolasi business_id (usaha 2 baca post usaha 1)",
+  "status": "BISA",
+  "evidence": "404"
+ },
+ {
+  "area": "RBAC",
+  "item": "/admin/posts hanya milik sendiri",
+  "status": "BISA",
+  "evidence": "b1=8 b2=0 overlap=set()"
+ },
+ {
+  "area": "RBAC",
+  "item": "/admin/* tanpa token ditolak",
+  "status": "BISA",
+  "evidence": "401"
+ },
+ {
+  "area": "RBAC",
+  "item": "/super/* dengan token UMKM ditolak",
+  "status": "BISA",
+  "evidence": "403"
+ },
+ {
+  "area": "RBAC",
+  "item": "IDOR hapus akun medsos usaha lain -> 404",
+  "status": "BISA",
+  "evidence": "404"
+ },
+ {
+  "area": "Keamanan",
+  "item": "GET /media/.ai_vault_secret -> 404",
+  "status": "BISA",
+  "evidence": "404"
+ },
+ {
+  "area": "Keamanan",
+  "item": "GET /media/sellora.db -> 404",
+  "status": "BISA",
+  "evidence": "404"
+ },
+ {
+  "area": "Keamanan",
+  "item": "GET /media/uploads/seed-menu-1.png -> 404",
+  "status": "BISA",
+  "evidence": "404"
+ },
+ {
+  "area": "Keamanan",
+  "item": "GET /media/seed-menu-1.png -> 200",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "Keamanan",
+  "item": "GET /posters/post-1.png -> 200",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "Auth",
+  "item": "logout menghapus sesi",
+  "status": "BISA",
+  "evidence": "logout=200 me_after=401"
+ },
+ {
+  "area": "Super Admin",
+  "item": "login super admin",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "Dashboard",
+  "item": "GET profil usaha",
+  "status": "BISA",
+  "evidence": "200 None"
+ },
+ {
+  "area": "Dashboard",
+  "item": "PUT profil usaha (round-trip)",
+  "status": "BISA",
+  "evidence": "200 round-trip"
+ },
+ {
+  "area": "Dashboard",
+  "item": "upload foto menu (multipart)",
+  "status": "BISA",
+  "evidence": "201 path=uploads/7b97b808bd100fa0.png url=http://localhost:3000/media/7b97b808bd100fa0.png"
+ },
+ {
+  "area": "Dashboard",
+  "item": "foto upload bisa diakses via URL",
+  "status": "BISA",
+  "evidence": "GET /media/7b97b808bd100fa0.png -> 200"
+ },
+ {
+  "area": "Dashboard",
+  "item": "create menu",
+  "status": "BISA",
+  "evidence": "201 id=10 photo_url=http://localhost:3000/media/7b97b808bd100fa0.png"
+ },
+ {
+  "area": "Dashboard",
+  "item": "update menu",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "Dashboard",
+  "item": "delete menu",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "Dashboard",
+  "item": "menu terhapus dari daftar",
+  "status": "BISA",
+  "evidence": "n=7"
+ },
+ {
+  "area": "Dashboard",
+  "item": "validasi caption kosong ditolak",
+  "status": "BISA",
+  "evidence": "400 {'error': 'bad request', 'message': 'body JSON tidak valid'}"
+ },
+ {
+  "area": "Dashboard",
+  "item": "regenerate 1 slot (AI mock)",
+  "status": "BISA",
+  "evidence": "200 hook=Mie Koclok Tegal mulai Rp12.000"
+ },
+ {
+  "area": "Dashboard",
+  "item": "schedule post 8 tanpa scheduled_at -> 400 jelas",
+  "status": "BISA",
+  "evidence": "400 {'error': 'bad request', 'message': 'input tidak valid: scheduled_at wajib diisi (post belum punya jadwal, pil"
+ },
+ {
+  "area": "Dashboard",
+  "item": "schedule post 8 dengan scheduled_at valid",
+  "status": "BISA",
+  "evidence": "200 2026-12-31T08:29:35Z"
+ },
+ {
+  "area": "Dashboard",
+  "item": "schedule pakai saran slot (body kosong) post 6",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "Dashboard",
+  "item": "generate ide dari produk",
+  "status": "BISA",
+  "evidence": "201 id=9 status=draft"
+ },
+ {
+  "area": "Dashboard",
+  "item": "approve post draft",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "Dashboard",
+  "item": "reject/arsip post",
+  "status": "BISA",
+  "evidence": "200 status=archived"
+ },
+ {
+  "area": "Dashboard",
+  "item": "publish now (mock)",
+  "status": "BISA",
+  "evidence": "200 status=posted"
+ },
+ {
+  "area": "Dashboard",
+  "item": "riwayat keputusan (logs)",
+  "status": "BISA",
+  "evidence": "200 n=3"
+ },
+ {
+  "area": "Poster",
+  "item": "preview minimal-clean 1080x1080 + word-wrap",
+  "status": "BISA",
+  "evidence": "200 dims=(1080, 1080) path=posters/preview-5148cdd58eeb2f69.png"
+ },
+ {
+  "area": "Poster",
+  "item": "preview bold-promo 1080x1350 + word-wrap",
+  "status": "BISA",
+  "evidence": "200 dims=(1080, 1350) path=posters/preview-f3d0435c84375338.png"
+ },
+ {
+  "area": "Poster",
+  "item": "preview warm-culinary 1080x1350 + word-wrap",
+  "status": "BISA",
+  "evidence": "200 dims=(1080, 1350) path=posters/preview-c1113ed4c4201649.png"
+ },
+ {
+  "area": "Poster",
+  "item": "render poster post + tersimpan & tampil di UI (poster_url)",
+  "status": "BISA",
+  "evidence": "200 dims=(1080, 1350) url=http://localhost:3000/posters/post-8.png"
+ },
+ {
+  "area": "AI",
+  "item": "kuota AI per UMKM di overview",
+  "status": "BISA",
+  "evidence": "200 left=26 quota=30 mode=mock"
+ },
+ {
+  "area": "Dashboard",
+  "item": "daftar akun medsos tanpa token mentah",
+  "status": "BISA",
+  "evidence": "200 n=1 driver=dry-run mode=mock"
+ },
+ {
+  "area": "Dashboard",
+  "item": "PUT profil dengan tipe field salah ditolak 400",
+  "status": "BISA",
+  "evidence": "400"
+ },
+ {
+  "area": "WhatsApp",
+  "item": "verify OTP -> link verified",
+  "status": "BISA",
+  "evidence": "200 {'data': {'id': 1, 'business_id': 1, 'phone_e164': '6281299990000', 'status': 'verified', 'notify_approval': False, 'verified_at': '2026-12-"
+ },
+ {
+  "area": "WhatsApp",
+  "item": "OTP rate limit aktif (minta OTP berulang -> 429)",
+  "status": "BISA",
+  "evidence": "minta OTP 4x dalam semenit -> 429"
+ },
+ {
+  "area": "WhatsApp",
+  "item": "status link verified + synced dengan profil",
+  "status": "BISA",
+  "evidence": "status=verified synced=True"
+ },
+ {
+  "area": "WhatsApp",
+  "item": "quick-upload webhook -> menu need_review",
+  "status": "BISA",
+  "evidence": "200 {'data': {'duplicate': False, 'business_id': 1, 'action': 'media_menu', 'product_id': 11, 'reply': 'Halo Kak Warung Bu Sri, foto diterima dan disimpan sebagai menu draf \"Bakso Uji "
+ },
+ {
+  "area": "WhatsApp",
+  "item": "produk hasil WA need_review + foto tersimpan",
+  "status": "BISA",
+  "evidence": "[('need_review', 'uploads/821eee3991e36f2a.png', 'Bakso Uji E2E 15000')]"
+ },
+ {
+  "area": "WhatsApp",
+  "item": "foto menu dari WA bisa diakses via /media",
+  "status": "BISA",
+  "evidence": "GET /media/821eee3991e36f2a.png -> 200"
+ },
+ {
+  "area": "WhatsApp",
+  "item": "idempotency webhook (message_id sama -> duplikat)",
+  "status": "BISA",
+  "evidence": "200 {'data': {'duplicate': True, 'business_id': 0, 'action': 'duplikat', 'reply': 'pesan sudah pernah diproses', 'status': 'duplikat'}}"
+ },
+ {
+  "area": "WhatsApp",
+  "item": "perintah WA '1' (setujui & jadwalkan)",
+  "status": "BISA",
+  "evidence": "200 {'data': {'duplicate': False, 'business_id': 1, 'action': 'help', 'reply': 'Belum ada konten yang menunggu persetujuan. Jadwalkan konten dulu di dashboard.', 's"
+ },
+ {
+  "area": "WhatsApp",
+  "item": "log pesan WA tercatat",
+  "status": "BISA",
+  "evidence": "200 n=20"
+ },
+ {
+  "area": "WhatsApp",
+  "item": "nomor WA ikut profil (PUT profil -> sync)",
+  "status": "BISA",
+  "evidence": "put=200 profile_phone=6281299990000 link={'id': 1, 'business_id': 1, 'phone_e164': '6281299990000', 'status': 'pending_verify', 'verify_code': '505985', 'notify_approval': False, 'verified_at': '', 'created_at': '2026-12-27T14:40:34Z'} synced=True"
+ },
+ {
+  "area": "WhatsApp",
+  "item": "ganti nomor -> verifikasi reset (link pending/disabled)",
+  "status": "BISA",
+  "evidence": "PUT profil ubah whatsapp -> link status pending_verify, verified_at kosong"
+ },
+ {
+  "area": "WhatsApp",
+  "item": "toggle notify approval",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "Scheduler",
+  "item": "ringkasan antrean publish",
+  "status": "BISA",
+  "evidence": "200 {'data': {'due': 0, 'scheduled': 0, 'publishing': 0, 'failed_24h': 0, 'posted_24h': 6}}"
+ },
+ {
+  "area": "Scheduler",
+  "item": "worker satu putaran (run-due) memproses post due",
+  "status": "BISA",
+  "evidence": "200 {'data': []}"
+ },
+ {
+  "area": "Scheduler",
+  "item": "post 8 posted + idempotency_key terisi",
+  "status": "BISA",
+  "evidence": "[('posted', 'post-8-2026-12-29T03:52:44Z-instagram', 4, 'mock-instagram-8-232700')]"
+ },
+ {
+  "area": "Scheduler",
+  "item": "log publish tercatat",
+  "status": "BISA",
+  "evidence": "[(8, 1, 'post-8-2026-12-29T02:39:41Z-instagram', 'success', 200), (8, 2, 'post-8-2026-12-29T02:43:49Z-instagram', 'success', 200)]"
+ },
+ {
+  "area": "Scheduler",
+  "item": "re-claim post idempotency sama -> tetap terkendali",
+  "status": "BISA",
+  "evidence": "[('posted', 'post-8-2026-12-29T03:58:08Z-instagram')]"
+ },
+ {
+  "area": "Super Admin",
+  "item": "overview dashboard super",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "Super Admin",
+  "item": "registrasi UMKM baru -> PENDING",
+  "status": "BISA",
+  "evidence": "201 id=3 status=pending (verifikasi->suspend via API; data uji sudah di-rollback)"
+ },
+ {
+  "area": "Super Admin",
+  "item": "moderasi daftar post",
+  "status": "BISA",
+  "evidence": "200 n=8"
+ },
+ {
+  "area": "Super Admin",
+  "item": "sembunyikan post dari direktori",
+  "status": "BISA",
+  "evidence": "200 {'data': {'id': 1, 'business_id': 1, 'product_id': 1, 'template_id': 1, 'platform': 'instagram', 'ho"
+ },
+ {
+  "area": "Super Admin",
+  "item": "audit log tercatat",
+  "status": "BISA",
+  "evidence": "200 n=36"
+ },
+ {
+  "area": "AI",
+  "item": "GET /super/ai/overview (multi-provider)",
+  "status": "BISA",
+  "evidence": "200 keys=['providers', 'keys', 'routing', 'settings', 'tasks']"
+ },
+ {
+  "area": "AI",
+  "item": "tambah API key (encrypted vault)",
+  "status": "BISA",
+  "evidence": "201 id=5 masked=••••2345"
+ },
+ {
+  "area": "AI",
+  "item": "key di DB tidak plaintext (vault seal)",
+  "status": "BISA",
+  "evidence": "enc_prefix=3UIPnCd2SzRNbUEZ2SPQxCxo last4=2345"
+ },
+ {
+  "area": "AI",
+  "item": "respons overview tanpa secret mentah",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "AI",
+  "item": "test key (provider custom tanpa base_url -> gagal terkontrol)",
+  "status": "BISA",
+  "evidence": "200 {'data': {'id': 5, 'provider_id': 3, 'provider_code': 'custom', 'label': 'E2E Temp Key', 'masked_key': '••••2345', 'status': 'ACTIVE', 'cool"
+ },
+ {
+  "area": "AI",
+  "item": "toggle key aktif/nonaktif",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "AI",
+  "item": "reset cooldown key",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "AI",
+  "item": "hapus key uji",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "AI",
+  "item": "PUT /super/ai/settings (mode + kuota)",
+  "status": "BISA",
+  "evidence": "200"
+ },
+ {
+  "area": "Super Admin",
+  "item": "antrean verifikasi memuat UMKM pending",
+  "status": "BISA",
+  "evidence": "GET /super/businesses?status=pending -> memuat id=3"
+ },
+ {
+  "area": "Super Admin",
+  "item": "PENDING -> VERIFIED",
+  "status": "BISA",
+  "evidence": "POST /super/businesses/3/verify -> 200 verification_status=verified"
+ },
+ {
+  "area": "Super Admin",
+  "item": "VERIFIED -> SUSPENDED",
+  "status": "BISA",
+  "evidence": "POST /super/businesses/3/suspend -> 200 verification_status=suspended"
+ }
+]

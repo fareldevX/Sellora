@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { API_BASE, api, getToken, rupiah, uploadFile } from '../../lib/api.js'
+import { API_BASE, api, getToken, mediaUrl, rupiah, uploadFile } from '../../lib/api.js'
 import { toast } from '../../lib/toast.js'
 import { Link } from '../router.jsx'
 import { IconSparkle, IconUpload } from './ui/DashIcons.jsx'
@@ -254,7 +254,7 @@ function Menus({ business }) {
             />
             {form.photo_path && (
               <img
-                src={`${API_BASE}/media/${form.photo_path}`}
+                src={`${mediaUrl(form.photo_path)}`}
                 alt="Foto menu baru"
                 className="mt-2 h-20 w-20 rounded-sl-md border border-sl-border object-cover"
               />
@@ -377,7 +377,7 @@ function Menus({ business }) {
                     />
                     {editing.photo_path && (
                       <img
-                        src={`${API_BASE}/media/${editing.photo_path}`}
+                        src={`${mediaUrl(editing.photo_path)}`}
                         alt="Foto menu"
                         className="h-16 w-16 rounded-sl-md border border-sl-border object-cover"
                       />
