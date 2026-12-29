@@ -4,6 +4,115 @@ Asisten konten UMKM dua sisi: **Direktori publik** (tanpa login) untuk UMKM akti
 
 MVP jalan penuh tanpa API key berbayar dan tanpa Docker: AI, renderer poster, dan publisher punya adapter mock/dry-run yang bisa ditukar lewat env.
 
+Sellora dipakai oleh tiga pihak:
+
+- **Pengunjung** — cari UMKM di sekitar, lihat menu + harga, lihat promo yang sedang tayang, lalu hubungi lewat WhatsApp. Tanpa login.
+- **Pemilik UMKM** — daftar, lengkapi profil + menu, biar AI bantu bikin ide konten dan poster promo, lalu posting otomatis sesuai jadwal.
+- **Admin platform** — verifikasi pendaftar UMKM, moderasi konten, atur API key + kuota AI, pantau antrean posting.
+
+## Fitur
+
+### 1. Direktori publik (tanpa login)
+
+- Landing page: promo terbaru hari ini + kartu UMKM aktif dengan badge jumlah promo.
+- Halaman `/umkm`: daftar UMKM terverifikasi, bisa dicari (nama usaha atau nama menu), difilter kategori + area.
+- Halaman `/umkm/:slug`: profil toko (logo, deskripsi, alamat, jam buka, tombol WhatsApp + medsos), katalog menu dengan tanda "Habis", galeri promo tayang.
+- Hanya UMKM `verified` + `is_directory_visible` yang muncul; yang `pending`/`rejected`/`suspended` tidak pernah tampil.
+- Meta title/description/Open Graph dinamis + route HTML kecil `/umkm/:slug` di backend supaya link yang dibagikan di WhatsApp/Facebook tetap keluar preview-nya.
+
+### 2. Pendaftaran & keamanan akun
+
+- Daftar sebagai UMKM, langsung dapat sesi login; akun baru berstatus `pending` dan belum tampil publik.
+- Login pakai slug + password (password di-hash bcrypt), sesi kedaluwarsa 7 hari, logout menghapus sesi.
+- Belum ada fitur lupa/reset password (masuk rencana jangka menengah).
+- Batas percobaan login gagal, rate limit untuk kirim WhatsApp/OTP.
+- Setiap UMKM hanya bisa mengakses datanya sendiri (`business_id` diambil dari sesi, bukan dari body).
+
+### 3. Dashboard UMKM
+
+- **Ringkasan** (`/dashboard`): status verifikasi, checklist onboarding, jumlah menu, draf menunggu review, jadwal hari ini, status koneksi medsos, sisa kuota AI bulan ini.
+- **Profil usaha** (`/dashboard/profile`): nama, kategori, area, tone of voice, warna brand, logo, nomor WhatsApp, toggle tampil di direktori.
+- **Katalog menu** (`/dashboard/menus`): tambah/ubah/hapus menu (nama, harga, deskripsi, foto, status tersedia/habis), impor dari CSV, foto menu dari layar (OCR mock), tombol "Generate Ide dari Menu Ini".
+- **Kalender konten** (`/dashboard/calendar`): lihat 7 hari, filter status, edit hook/caption/jam, regenerate 1 slot, setujui/tolak, atur jadwal (tanggal + jam), publish sekarang untuk uji coba, retry kalau gagal.
+- **Studio poster** (`/dashboard/posters`): pilih menu, tulis headline/sub-headline/badge, pilih template (Minimal Clean 1:1, Bold Promo 4:5, Warm Culinary 4:5), render PNG, unduh atau simpan ke jadwal. Bisa render ulang poster post yang sudah ada.
+- **Akun medsos** (`/dashboard/accounts`): hubungkan IG/FB, lihat status koneksi + status token, riwayat 20 publish terakhir.
+- **Pengaturan & WhatsApp** (`/dashboard/settings`): tautkan nomor WA lewat OTP, kirim ringkasan konten siap tinjau ke WA, lalu balas `1` setuju / `2` regenerate / `3` tunda. Foto + teks yang dikirim ke bot WA masuk jadi menu baru berstatus `need_review`.
+- **Persetujuan** (`/dashboard/approvals`): daftar konten yang menunggu disetujui.
+- **Transaksi & Jurnal** (`/dashboard/ledger`) dan **Laporan** (`/dashboard/reports`): halaman pembukuan dari UI revamp. Backend `/admin/bookkeeping/*` belum lengkap (lihat `docs/konflik-ui-revamp.md`), jadi sebagian data masih kosong.
+
+### 4. Konten otomatis (AI + poster + auto-post)
+
+- AI membuat ide/hook/caption dari data menu, dengan kuota bulanan per UMKM. Ada panel provider (OpenAI/Gemini/OpenRouter), API key disimpan terenkripsi, fallback + cooldown otomatis kalau provider gagal, dan mode mock kalau tidak mau pakai API berbayar.
+- Poster dibuat di server (PNG) dengan foto menu + overlay teks; ukuran 1:1 untuk feed dan 4:5 untuk potret.
+- Alur status konten: `draft → approved → scheduled → publishing → posted` (gagal bisa `failed → retry → scheduled`).
+- Worker mengambil post yang sudah jatuh tempo, mengklaim dengan aman (tidak dobel walau ada dua worker), punya kunci idempotensi supaya tidak terposting dua kali, retry dengan jeda bertambah (backoff), dan mencatat setiap percobaan publish.
+- Publisher: `mock` (uji lokal tanpa akun Meta) atau `meta` (Instagram Graph API + Facebook Page).
+
+### 5. Panel Super Admin
+
+- Ringkasan platform: jumlah UMKM per status, menu, konten dibuat/tayang, antrean auto-post, 10 audit log terakhir.
+- Verifikasi UMKM: setujui / tolak (alasan wajib) / suspend / aktifkan kembali.
+- Moderasi: sembunyikan konten tayang dari direktori.
+- AI Control Plane (`/admin/ai`): daftar provider + model, vault API key (tambah, tes, toggle, reset cooldown, hapus — key selalu ditampilkan ber-mask), routing model + temperature per jenis tugas, mode AI, kuota bulanan UMKM.
+- Semua aksi admin tercatat di audit log tanpa menyimpan nilai secret.
+
+### 6. Ganti foto menu
+
+Foto menu contoh (seed) tidak ditimpa. Untuk menukar dengan foto asli: taruh file di `data/menu-photos/`, isi `new_file` di `docs/menu-foto-mapping.json`, lalu jalankan:
+
+```bash
+cd backend
+go run ./cmd/menu-photo-swap -manifest ../docs/menu-foto-mapping.json           # pratinjau
+go run ./cmd/menu-photo-swap -manifest ../docs/menu-foto-mapping.json -apply    # pasang + render ulang poster
+```
+
+Alat menyalin foto dengan nama acak, memperbarui `photo_path` produk, dan me-render ulang poster post yang belum terkirim. Foto lama tidak dihapus.
+
+## Rencana ke depan
+
+Urutan pengerjaan dari yang paling mendesak. Bagian [Bagian yang masih mock](#bagian-yang-masih-mock) menjelaskan apa yang saat ini masih tiruan.
+
+### Sudah selesai (dasar MVP)
+
+- [x] Direktori publik, profil UMKM, katalog menu, galeri promo, OG preview
+- [x] Auth + RBAC (publik / pemilik UMKM / super admin), verifikasi UMKM
+- [x] Dashboard: profil, menu, kalender konten, studio poster, akun medsos, WhatsApp
+- [x] Renderer poster 1:1 & 4:5 dengan 3 template
+- [x] Auto-post worker: klaim atomik, idempotensi, retry + backoff, log publish
+- [x] AI control plane: multi-provider, vault terenkripsi, cooldown/fallback, kuota
+- [x] WhatsApp companion: tautan nomor, OTP, quick-upload menu, perintah `1/2/3`, tanda tangan webhook
+- [x] Verifikasi end-to-end 85 cek lulus (`docs/e2e-verifikasi-2026-12-29.md`)
+
+### Berikutnya (sebelum dipakai UMKM sungguhan)
+
+- [ ] **Token sesi disimpan sebagai hash** di DB (sekarang masih plaintext) — satu-satunya temuan keamanan P1 yang tersisa.
+- [ ] **`PUT /admin/profile` tidak lagi menghapus field yang tidak dikirim** (sekarang replace penuh, klien luar bisa tak sengaja mengosongkan nomor WA atau menyembunyikan usaha dari direktori).
+- [ ] **Gate produk `need_review`** di endpoint publik supaya menu yang belum disetujui pemilik selalu tersembunyi.
+- [ ] **Rate limiter di luar memori proses** (butuh kalau API dijalankan lebih dari satu instance).
+- [ ] **Sambungkan publisher Meta sungguhan** (IG Graph API + Facebook Page) dan uji dengan akun asli; sekarang default masih `PUBLISH_MODE=mock`.
+- [ ] **Sambungkan WhatsApp Cloud API** (`WA_MODE=live` + `WA_APP_SECRET`) dan uji OTP ke nomor asli.
+- [ ] **Upload foto asli menu** menggantikan 9 foto seed memakai `docs/menu-foto-mapping.json`.
+- [ ] **Sembunyikan hint akun demo** di halaman login saat build produksi.
+
+### Jangka menengah
+
+- [ ] Reset password / lupa password lewat email atau WhatsApp.
+- [ ] Multi-admin dengan peran terpisah (moderator vs admin AI) + jejak aksi per admin.
+- [ ] Halaman detail promo publik (bukan hanya di halaman toko) + filter promo per kategori.
+- [ ] Kategori + area dikelola dari panel admin, bukan hanya dari data yang sudah ada.
+- [ ] Worker dijalankan sebagai layanan terkelola (systemd/PM2/Docker) + monitoring antrean.
+- [ ] Notifikasi hasil publish ke WhatsApp pemilik (berhasil/gagal).
+- [ ] Statistik sederhana untuk pemilik: jumlah dilihat, klik WhatsApp, promo terpopuler.
+
+### Jangka panjang
+
+- [ ] OCR menu pakai model vision (sekarang mock) supaya foto daftar harga bisa langsung jadi menu.
+- [ ] Editor poster: geser/ubah posisi teks dan ganti font, bukan template tetap.
+- [ ] Publikasi ke platform lain di luar IG/FB (TikTok, Google Business Profile).
+- [ ] Paket berbayar + pembatasan kuota per paket.
+- [ ] Aplikasi mobile atau PWA untuk pemilik UMKM.
+- [ ] Analitik platform untuk pengelola (UMKM aktif, konten tayang, konversi klik WA).
+
 ## Struktur
 
 ```
@@ -223,7 +332,17 @@ Tailwind v4 lewat plugin Vite (`@tailwindcss/vite`), tanpa `tailwind.config.js`.
 - Poster: teks overlay di 3 template (Minimal Clean 1:1, Bold Promo 4:5, Warm Culinary 4:5); posisi teks belum bisa di-drag manual
 - OCR menu: mock, belum LLM vision
 - Publisher: dry-run, `remote_post_id` = `dryrun-<id>`, belum panggil Meta Graph API
-- WhatsApp companion (Tahap 9): `WA_MODE=mock` default — pesan tidak terkirim ke nomor asli, `provider_message_id` palsu (`mock-wa-...`), kode OTP tampil di layar; `WA_MODE=live` butuh `WA_PHONE_ID` + `WA_TOKEN` (Cloud API). Rate limit `WA_RATE_PER_HOUR` (default 20) per UMKM per jam. Menu kiriman WA masuk `need_review` dan tidak tampil di direktori publik sampai disetujui di `/dashboard/menus`. Nomor WA = `businesses.whatsapp` (Profil Usaha, dinormalisasi ke `628xx` oleh `normalizePhoneE164`); ubah nomor di profil → link WA reset ke `pending_verify` + audit `wa_link_sync`, nomor lama ditolak webhook
-- Login: token sesi sederhana di tabel `sessions`, password `sha256$salt$hex` (ganti argon2/bcrypt sebelum produksi)
+- WhatsApp companion (Tahap 9): `WA_MODE=mock` default — pesan tidak terkirim ke nomor asli, `provider_message_id` palsu (`mock-wa-...`), kode OTP tampil di layar; `WA_MODE=live` butuh `WA_PHONE_ID` + `WA_TOKEN` (Cloud API). Rate limit `WA_RATE_LIMIT_PER_HOUR` (default 20) per UMKM per jam. Menu kiriman WA masuk `need_review` dan tidak tampil di direktori publik sampai disetujui di `/dashboard/menus`. Nomor WA = `businesses.whatsapp` (Profil Usaha, dinormalisasi ke `628xx` oleh `normalizePhoneE164`); ubah nomor di profil → link WA reset ke `pending_verify` + audit `wa_link_sync`, nomor lama ditolak webhook
+- Login: password sudah bcrypt (hash `sha256$...` lama otomatis di-rehash saat login); token sesi masih disimpan plaintext di tabel `sessions` → rencana: simpan hash token
+
+## Dokumentasi
+
+- `docs/e2e-verifikasi-2026-12-29.md` — hasil verifikasi menyeluruh (85 cek) + daftar bug tersisa
+- `docs/e2e-hasil.json` — data mentah hasil verifikasi
+- `docs/menu-foto-mapping.json` — daftar 9 menu seed + kolom `new_file` untuk penggantian foto asli
+- `docs/arsitektur.md`, `docs/erd.md` — arsitektur dan skema data
+- `docs/audit-keamanan-2026-12-28.md`, `docs/audit-remediasi-2026-12-28.md` — audit keamanan + perbaikannya
+- `docs/konflik-ui-revamp.md` — endpoint yang dipakai UI revamp tapi belum ada di backend
+- `docs/checklist-verifikasi.md` — langkah uji manual/end-to-end
 
 Cara uji end-to-end: `docs/checklist-verifikasi.md`.
