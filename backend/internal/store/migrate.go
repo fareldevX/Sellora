@@ -32,6 +32,9 @@ func migrate(conn *sql.DB, dbPath string) error {
 	if err := rebuild(conn, "content_posts", "content_posts_new", nil); err != nil {
 		return err
 	}
+	if err := rebuild(conn, "social_publish_logs", "social_publish_logs_new", nil); err != nil {
+		return err
+	}
 	// Token medsos lama masih plaintext di kolom access_token → enkripsi.
 	oldTokens := map[int64]string{}
 	if cols, err := tableColumns(conn, "social_accounts"); err == nil {

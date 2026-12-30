@@ -33,21 +33,50 @@ function MetricIcon({ name, className = '' }) {
 function AdminOverview() {
   const [data, setData] = useState(null)
   const [logs, setLogs] = useState([])
+  const [queue, setQueue] = useState(null)
+  const [pubLogs, setPubLogs] = useState([])
+  const [runningQueue, setRunningQueue] = useState(false)
   const [error, setError] = useState('')
+
+  const loadAll = () =>
+    Promise.all([
+      api('/api/v1/super/overview'),
+      api('/api/v1/super/audit-logs?limit=10'),
+      api('/api/v1/super/publish/queue'),
+      api('/api/v1/super/publish/logs?limit=10'),
+    ])
 
   useEffect(() => {
     let alive = true
-    Promise.all([api('/api/v1/super/overview'), api('/api/v1/super/audit-logs?limit=10')])
-      .then(([overview, audit]) => {
+    loadAll()
+      .then(([overview, audit, q, pLogs]) => {
         if (!alive) return
         setData(overview)
         setLogs(audit)
+        setQueue(q)
+        setPubLogs(pLogs ?? [])
       })
       .catch((err) => alive && setError(err.message))
     return () => {
       alive = false
     }
   }, [])
+
+  async function runDueNow() {
+    setRunningQueue(true)
+    try {
+      await api('/api/v1/super/publish/run-due?limit=10', { method: 'POST', body: '{}' })
+      const [overview, audit, q, pLogs] = await loadAll()
+      setData(overview)
+      setLogs(audit)
+      setQueue(q)
+      setPubLogs(pLogs ?? [])
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setRunningQueue(false)
+    }
+  }
 
   if (error) {
     return <p role="alert" className="rounded-sl-md border border-sl-error/30 bg-sl-error/10 px-4 py-3 font-sl-body text-sl-body text-sl-error">{error}</p>
@@ -126,6 +155,62 @@ function AdminOverview() {
             </div>
           </div>
           <Link href="/admin/umkm" className="inline-flex min-h-[40px] items-center justify-center rounded-full bg-sl-primary px-4 font-sl-body text-sl-label font-semibold text-sl-on-primary hover:opacity-90">Tinjau pendaftar <span className="ml-2" aria-hidden="true">→</span></Link>
+        </section>
+      )}
+
+      {queue && (
+        <section className="rounded-sl-lg border border-sl-border bg-sl-surface p-5 shadow-[0_8px_30px_rgba(11,16,32,0.04)] sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-sl-body text-[11px] font-bold uppercase tracking-[0.15em] text-sl-primary">
+                Auto-post & Meta Graph ({(queue.publish_mode || 'mock').toUpperCase()} · {queue.meta_graph_version || 'v21.0'})
+              </p>
+              <h2 className="mt-1 font-sl-display text-sl-title font-bold">Antrean Publikasi</h2>
+            </div>
+            <button
+              type="button"
+              disabled={runningQueue}
+              onClick={runDueNow}
+              className="inline-flex min-h-[40px] items-center justify-center rounded-full bg-sl-primary px-4 font-sl-body text-sl-label font-semibold text-sl-on-primary hover:opacity-90 disabled:opacity-50"
+            >
+              {runningQueue ? 'Menjalankan…' : 'Jalankan antrean sekarang'}
+            </button>
+          </div>
+          {!queue.media_https_ok && (
+            <p role="alert" className={`rounded-sl-md border px-4 py-3 font-sl-body text-sl-label ${queue.publish_mode === 'live' ? 'border-sl-error/40 bg-sl-error/10 text-sl-error' : 'border-sl-warning/40 bg-sl-warning/15 text-sl-on-surface'}`}>
+              <strong>Peringatan PUBLIC_MEDIA_BASE_URL:</strong> <code>{queue.public_media_base_url || 'belum diatur'}</code> belum memakai HTTPS.
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            {[
+              ['Jatuh tempo', queue.due],
+              ['Scheduled', queue.scheduled],
+              ['Publishing', queue.publishing],
+              ['Gagal 24j', queue.failed_24h],
+              ['Tayang 24j', queue.posted_24h],
+            ].map(([label, val]) => (
+              <div key={label} className="rounded-sl-md border border-sl-border bg-sl-neutral/35 p-3">
+                <p className="font-sl-display text-2xl font-extrabold text-sl-on-surface">{val ?? 0}</p>
+                <p className="mt-1 font-sl-body text-[12px] font-semibold text-sl-muted">{label}</p>
+              </div>
+            ))}
+          </div>
+          {pubLogs.length > 0 && (
+            <div className="border-t border-sl-border pt-3">
+              <p className="mb-2 font-sl-body text-[12px] font-bold text-sl-on-surface">Log Publish Terbaru</p>
+              <ul className="space-y-1.5">
+                {pubLogs.map((pl) => (
+                  <li key={pl.id} className="flex flex-wrap items-center justify-between gap-2 rounded-sl-sm border border-sl-border bg-sl-neutral/25 px-3 py-2 font-sl-body text-[12px]">
+                    <span className="text-sl-on-surface">
+                      Post #{pl.post_id} · <span className="capitalize">{pl.platform}</span> · <span className="font-bold uppercase">{pl.publish_mode || 'mock'}</span> · {pl.status}
+                      {pl.response_code ? ` (${pl.response_code})` : ''}
+                    </span>
+                    <span className="font-mono text-sl-muted">{pl.published_external_id || pl.error_message || '-'}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
       )}
 

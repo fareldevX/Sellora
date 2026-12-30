@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS social_accounts (
   token_encrypted     TEXT NOT NULL DEFAULT '',
   token_expires_at    TEXT NOT NULL DEFAULT '',
   status              TEXT NOT NULL DEFAULT 'connected'
-                      CHECK (status IN ('connected', 'expired', 'disconnected')),
+                      CHECK (status IN ('connected', 'expired', 'disconnected', 'needs_reauth')),
   created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   updated_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   UNIQUE (business_id, platform)
@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS social_publish_logs (
   post_id               INTEGER NOT NULL REFERENCES content_posts(id) ON DELETE CASCADE,
   business_id           INTEGER NOT NULL DEFAULT 0,
   platform              TEXT NOT NULL DEFAULT '',
+  publish_mode          TEXT NOT NULL DEFAULT '',
   attempt_no            INTEGER NOT NULL DEFAULT 1,
   idempotency_key       TEXT NOT NULL DEFAULT '',
   status                TEXT NOT NULL DEFAULT 'failed'

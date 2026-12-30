@@ -137,6 +137,7 @@ type PublishLog struct {
 	PostID              int64  `json:"post_id"`
 	BusinessID          int64  `json:"business_id"`
 	Platform            string `json:"platform"`
+	PublishMode         string `json:"publish_mode"`
 	AttemptNo           int    `json:"attempt_no"`
 	IdempotencyKey      string `json:"idempotency_key"`
 	Status              string `json:"status"`

@@ -20,8 +20,11 @@ type Overview struct {
 	DraftCount     int                   `json:"draft_count"`
 	TodaySchedule  int                   `json:"today_schedule"`
 	PostedCount    int                   `json:"posted_count"`
-	Accounts       []models.SocialAccount `json:"accounts"`
-	Driver         string                `json:"social_driver"`
+	Accounts           []models.SocialAccount `json:"accounts"`
+	Driver             string                 `json:"social_driver"`
+	PublishMode        string                 `json:"publish_mode"`
+	PublicMediaBaseURL string                 `json:"public_media_base_url"`
+	MediaHTTPSOK       bool                   `json:"media_https_ok"`
 	AIUsed         int                   `json:"ai_used"`
 	AIQuota        int                   `json:"ai_quota"`
 	AILeft         int                   `json:"ai_left"`
@@ -32,7 +35,14 @@ func (s *Service) Overview(businessID int64) (Overview, error) {
 	if _, err := s.GetBusiness(businessID); err != nil {
 		return Overview{}, err
 	}
-	out := Overview{Accounts: []models.SocialAccount{}, Driver: s.Cfg.SocialDriver, AIMode: s.AI.Mode()}
+	out := Overview{
+		Accounts:           []models.SocialAccount{},
+		Driver:             s.Cfg.SocialDriver,
+		PublishMode:        s.Cfg.PublishMode,
+		PublicMediaBaseURL: s.Cfg.EffectivePublicMediaBaseURL(),
+		MediaHTTPSOK:       s.Cfg.IsMediaHTTPS(),
+		AIMode:             s.AI.Mode(),
+	}
 	out.AIUsed, out.AIQuota, out.AILeft = s.AIQuotaInfo(businessID)
 	_ = s.Store.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(available), 0) FROM products WHERE business_id = ?`,
 		businessID).Scan(&out.TotalMenus, &out.AvailableMenus)

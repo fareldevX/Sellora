@@ -55,11 +55,12 @@ func New(cfg config.Config, st *store.Store, logger *log.Logger) *Service {
 		Store:     st,
 		Renderer:  render.New(cfg.MediaProvider),
 		Publisher: social.New(social.Config{
-			Mode:          cfg.PublishMode,
-			LatencyMS:     cfg.PublishLatencyMS,
-			ForceFailRate: cfg.ForceFailRate,
-			GraphVersion:  cfg.GraphVersion,
-			Logger:        logger,
+			Mode:               cfg.PublishMode,
+			LatencyMS:          cfg.PublishLatencyMS,
+			ForceFailRate:      cfg.ForceFailRate,
+			GraphVersion:       cfg.GraphVersion,
+			PublicMediaBaseURL: cfg.EffectivePublicMediaBaseURL(),
+			Logger:             logger,
 		}),
 		WA: wa.New(wa.Config{
 			Mode:         cfg.WAMode,
@@ -98,6 +99,21 @@ func (s *Service) mediaURL(rel string) string {
 
 // MediaURL dipakai handler HTTP untuk URL publik file upload/poster.
 func (s *Service) MediaURL(rel string) string { return s.mediaURL(rel) }
+
+// publicMediaURL memakai PUBLIC_MEDIA_BASE_URL (fallback PUBLIC_BASE_URL)
+// untuk URL gambar yang dikirim ke Meta Graph API / dry_run.
+func (s *Service) publicMediaURL(rel string) string {
+	if rel == "" {
+		return ""
+	}
+	base := s.Cfg.EffectivePublicMediaBaseURL()
+	rel = strings.TrimPrefix(rel, "/")
+	if strings.HasPrefix(rel, "posters/") {
+		return base + "/posters/" + strings.TrimPrefix(rel, "posters/")
+	}
+	rel = strings.TrimPrefix(rel, "uploads/")
+	return base + "/media/" + rel
+}
 
 // ---------- businesses ----------
 
@@ -293,6 +309,10 @@ func (s *Service) AddSocialAccount(businessID int64, in models.SocialAccount, ac
 	if _, err := s.GetBusiness(businessID); err != nil {
 		return models.SocialAccount{}, err
 	}
+	expiresAt, err := normalizeTokenExpiry(in.TokenExpiresAt)
+	if err != nil {
+		return models.SocialAccount{}, err
+	}
 	enc := ""
 	if tok := strings.TrimSpace(accessToken); tok != "" {
 		v, err := aivault.Seal(s.AI.key(), tok)
@@ -301,13 +321,26 @@ func (s *Service) AddSocialAccount(businessID int64, in models.SocialAccount, ac
 		}
 		enc = v
 	}
-	// Mode mock boleh tanpa token (token palsu); mode meta wajib token.
+	// Jika update tanpa mengirim token baru, pertahankan status token yang sudah ada.
+	hasExistingToken := false
+	if enc == "" {
+		var tokenStatus string
+		_ = s.Store.DB.QueryRow(`SELECT CASE WHEN token_encrypted != '' THEN 'tersimpan' ELSE 'kosong' END
+			FROM social_accounts WHERE business_id = ? AND platform = ?`, businessID, platform).Scan(&tokenStatus)
+		hasExistingToken = tokenStatus == "tersimpan"
+	}
+	// Mode mock/dry_run boleh tanpa token; mode live wajib token.
 	status := "connected"
-	if enc == "" && strings.EqualFold(s.Cfg.PublishMode, "meta") {
+	if enc == "" && !hasExistingToken && strings.EqualFold(s.Cfg.PublishMode, "live") {
 		status = "disconnected"
 	}
+	if expiresAt != "" {
+		if t, perr := time.Parse(time.RFC3339, expiresAt); perr == nil && t.Before(time.Now()) {
+			status = "expired"
+		}
+	}
 	ts := now()
-	_, err := s.Store.DB.Exec(`INSERT INTO social_accounts
+	_, err = s.Store.DB.Exec(`INSERT INTO social_accounts
 		(business_id, platform, account_handle, external_account_id, token_encrypted, token_expires_at, status, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (business_id, platform) DO UPDATE SET
@@ -318,11 +351,35 @@ func (s *Service) AddSocialAccount(businessID int64, in models.SocialAccount, ac
 			status = excluded.status,
 			updated_at = excluded.updated_at`,
 		businessID, platform, strings.TrimSpace(in.AccountHandle), strings.TrimSpace(in.ExternalAccountID),
-		enc, strings.TrimSpace(in.TokenExpiresAt), status, ts, ts)
+		enc, expiresAt, status, ts, ts)
 	if err != nil {
 		return models.SocialAccount{}, err
 	}
 	return s.socialAccount(businessID, platform)
+}
+
+func normalizeTokenExpiry(raw string) (string, error) {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return "", nil
+	}
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		return t.UTC().Format(time.RFC3339), nil
+	}
+	for _, layout := range []string{"2006-01-02T15:04", "2006-01-02"} {
+		if t, err := time.ParseInLocation(layout, v, jakartaZone()); err == nil {
+			if layout == "2006-01-02" {
+				t = t.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
+			}
+			return t.UTC().Format(time.RFC3339), nil
+		}
+	}
+	return "", fmt.Errorf("%w: format token_expires_at harus RFC3339 atau YYYY-MM-DD", ErrInvalid)
+}
+
+func (s *Service) markSocialAccountExpired(businessID int64, platform string) {
+	_, _ = s.Store.DB.Exec(`UPDATE social_accounts SET status = 'expired', updated_at = ?
+		WHERE business_id = ? AND platform = ?`, now(), businessID, strings.ToLower(strings.TrimSpace(platform)))
 }
 
 const accountColumns = `id, business_id, platform, account_handle, external_account_id, status, token_expires_at, created_at, updated_at,

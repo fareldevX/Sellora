@@ -29,16 +29,42 @@ type Result struct {
 	Summary      string // ringkasan request untuk social_publish_logs (tanpa token)
 }
 
-// Error = kegagalan terkontrol dari adapter (kode HTTP + pesan).
+// Error = kegagalan terkontrol dari adapter (kode HTTP + kode Meta + klasifikasi retry).
 type Error struct {
-	Code    int
-	Message string
+	Code        int
+	MetaCode    int
+	MetaSubcode int
+	Transient   bool
+	Message     string
 }
 
 func (e *Error) Error() string { return e.Message }
 
+// IsAuthExpired true jika token tidak ada, kedaluwarsa, atau ditolak Meta (kode 190/102/401).
+func (e *Error) IsAuthExpired() bool {
+	if e == nil {
+		return false
+	}
+	return e.Code == 401 || e.MetaCode == 190 || e.MetaCode == 102
+}
+
+// IsTransient true untuk error sementara yang layak di-retry (429, 5xx, timeout, rate limit Meta).
+func (e *Error) IsTransient() bool {
+	if e == nil || e.IsAuthExpired() {
+		return false
+	}
+	if e.Transient || e.Code == 429 || e.Code >= 500 {
+		return true
+	}
+	switch e.MetaCode {
+	case 4, 17, 32, 613:
+		return true
+	}
+	return false
+}
+
 func newErr(code int, format string, args ...any) *Error {
-	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
+	return &Error{Code: code, Transient: code == 429 || code >= 500, Message: fmt.Sprintf(format, args...)}
 }
 
 type Publisher interface {
@@ -47,21 +73,33 @@ type Publisher interface {
 }
 
 type Config struct {
-	Mode          string // mock | meta
-	LatencyMS     int
-	ForceFailRate float64 // 0..1, khusus mock (uji retry)
-	GraphVersion  string
-	Logger        *log.Logger
+	Mode               string // mock | dry_run | live
+	LatencyMS          int
+	ForceFailRate      float64 // 0..1, khusus mock (uji retry)
+	GraphVersion       string
+	PublicMediaBaseURL string
+	Logger             *log.Logger
 }
 
-// New memilih adapter sesuai PUBLISH_MODE (mock default; meta siap dipakai
-// kalau token IG/FB valid).
+// New memilih adapter sesuai PUBLISH_MODE (mock default; dry_run dan live memakai MetaGraphPublisherAdapter).
 func New(cfg Config) Publisher {
 	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
 	switch mode {
-	case "meta", "live":
-		return &MetaGraph{Version: cfg.GraphVersion, Logger: cfg.Logger}
-	case "", "mock", "dry-run":
+	case "live", "meta":
+		return &MetaGraphPublisherAdapter{
+			Version:            cfg.GraphVersion,
+			PublicMediaBaseURL: cfg.PublicMediaBaseURL,
+			DryRun:             false,
+			Logger:             cfg.Logger,
+		}
+	case "dry_run", "dry-run":
+		return &MetaGraphPublisherAdapter{
+			Version:            cfg.GraphVersion,
+			PublicMediaBaseURL: cfg.PublicMediaBaseURL,
+			DryRun:             true,
+			Logger:             cfg.Logger,
+		}
+	case "", "mock":
 		lat := cfg.LatencyMS
 		if lat <= 0 {
 			lat = 150

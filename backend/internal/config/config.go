@@ -32,12 +32,13 @@ type Config struct {
 	DryRun        bool
 
 	// Tahap 8: auto-post scheduler & social publisher.
-	PublishMode       string // mock | meta
-	PublishLatencyMS  int
-	ForceFailRate     float64
-	PublishMaxRetries int
-	RetryBaseSeconds  int
-	GraphVersion      string
+	PublishMode        string // mock | dry_run | live
+	PublishLatencyMS   int
+	ForceFailRate      float64
+	PublishMaxRetries  int
+	RetryBaseSeconds   int
+	GraphVersion       string
+	PublicMediaBaseURL string
 
 	// Tahap 9: WhatsApp approval & quick-upload companion.
 	WAMode        string // mock | live
@@ -75,12 +76,13 @@ func Load() Config {
 		SocialDriver:  env("SOCIAL_DRIVER", "dry-run"),
 		DryRun:        env("AUTO_POST_DRY_RUN", "true") == "true",
 
-		PublishMode:       env("PUBLISH_MODE", defaultPublishMode(env("SOCIAL_DRIVER", "dry-run"))),
-		PublishLatencyMS:  intEnv("PUBLISH_MOCK_LATENCY_MS", 150),
-		ForceFailRate:     floatEnv("FORCE_FAIL_RATE", 0),
-		PublishMaxRetries: intEnv("PUBLISH_MAX_RETRIES", 3),
-		RetryBaseSeconds:  intEnv("PUBLISH_RETRY_BASE_SECONDS", 60),
-		GraphVersion:      env("META_GRAPH_VERSION", "v21.0"),
+		PublishMode:        normalizePublishMode(env("PUBLISH_MODE", ""), env("SOCIAL_DRIVER", "dry-run")),
+		PublishLatencyMS:   intEnv("PUBLISH_MOCK_LATENCY_MS", 150),
+		ForceFailRate:      floatEnv("FORCE_FAIL_RATE", 0),
+		PublishMaxRetries:  intEnv("PUBLISH_MAX_RETRIES", 3),
+		RetryBaseSeconds:   intEnv("PUBLISH_RETRY_BASE_SECONDS", 60),
+		GraphVersion:       env("META_GRAPH_VERSION", "v21.0"),
+		PublicMediaBaseURL: strings.TrimRight(env("PUBLIC_MEDIA_BASE_URL", ""), "/"),
 
 		WAMode:        strings.ToLower(env("WA_MODE", "mock")),
 		WALatencyMS:   intEnv("WA_MOCK_LATENCY_MS", 80),
@@ -118,6 +120,20 @@ func (c Config) UploadsDir() string { return filepath.Join(c.DataDir, "uploads")
 
 func (c Config) PostersDir() string { return filepath.Join(c.DataDir, "posters") }
 
+// EffectivePublicMediaBaseURL mengembalikan PUBLIC_MEDIA_BASE_URL jika diisi,
+// atau fallback ke PUBLIC_BASE_URL.
+func (c Config) EffectivePublicMediaBaseURL() string {
+	if v := strings.TrimRight(strings.TrimSpace(c.PublicMediaBaseURL), "/"); v != "" {
+		return v
+	}
+	return strings.TrimRight(strings.TrimSpace(c.PublicBaseURL), "/")
+}
+
+// IsMediaHTTPS mengecek apakah URL media publik memakai skema HTTPS.
+func (c Config) IsMediaHTTPS() bool {
+	return strings.HasPrefix(strings.ToLower(c.EffectivePublicMediaBaseURL()), "https://")
+}
+
 func env(key, fallback string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v
@@ -139,10 +155,32 @@ func floatEnv(key string, fallback float64) float64 {
 	return fallback
 }
 
-// defaultPublishMode: SOCIAL_DRIVER lama (dry-run) dipetakan ke PUBLISH_MODE=mock.
-func defaultPublishMode(driver string) string {
-	if driver == "meta" || driver == "live" {
-		return "meta"
+// normalizePublishMode memetakan PUBLISH_MODE (mock | dry_run | live) dan alias lama.
+func normalizePublishMode(raw, driver string) string {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if v == "" {
+		return defaultPublishMode(driver)
 	}
-	return "mock"
+	switch v {
+	case "live", "meta":
+		return "live"
+	case "dry_run", "dry-run":
+		return "dry_run"
+	case "mock":
+		return "mock"
+	default:
+		return "mock"
+	}
+}
+
+// defaultPublishMode: SOCIAL_DRIVER lama dipetakan ke mock / live.
+func defaultPublishMode(driver string) string {
+	switch strings.ToLower(strings.TrimSpace(driver)) {
+	case "meta", "live":
+		return "live"
+	case "dry_run", "dry-run":
+		return "mock"
+	default:
+		return "mock"
+	}
 }

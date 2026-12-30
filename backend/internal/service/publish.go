@@ -108,10 +108,10 @@ func (s *Service) publishClaimed(ctx context.Context, postID int64, actor string
 		return out
 	}
 	key := s.idemKey(post)
-	// Retry manual: pakai key baru yang sudah disiapkan RetryPost supaya tidak
+	// Retry manual / publish ulang dari failed: pakai key baru supaya tidak
 	// bentrok dengan log lama dan provider non-idempoten tidak dobel posting.
 	if strings.HasPrefix(post.IdempotencyKey, "manual-") {
-		key = post.IdempotencyKey + "-" + post.Platform
+		key = post.IdempotencyKey
 	}
 	_, _ = s.Store.DB.Exec(`UPDATE content_posts SET idempotency_key = ? WHERE id = ?`, key, postID)
 
@@ -127,12 +127,12 @@ func (s *Service) publishClaimed(ctx context.Context, postID int64, actor string
 	}
 
 	if err := s.validateReady(post); err != nil {
-		return s.failPublish(post, actor, manual, key, 400, err.Error(), "validasi konten")
+		return s.failPublish(post, actor, manual, key, 400, err.Error(), "validasi konten", true)
 	}
 
 	acct, token, aerr := s.socialAccountFor(post.BusinessID, post.Platform)
 	if aerr != nil && !errors.Is(aerr, ErrNotFound) {
-		return s.failPublish(post, actor, manual, key, 500, aerr.Error(), "akun medsos")
+		return s.failPublish(post, actor, manual, key, 500, aerr.Error(), "akun medsos", true)
 	}
 	imageRel := post.PosterPath
 	if imageRel == "" && post.ProductID != nil {
@@ -142,7 +142,7 @@ func (s *Service) publishClaimed(ctx context.Context, postID int64, actor string
 	}
 	imageURL := ""
 	if imageRel != "" {
-		imageURL = s.mediaURL(strings.TrimPrefix(imageRel, "/"))
+		imageURL = s.publicMediaURL(strings.TrimPrefix(imageRel, "/"))
 	}
 	req := social.PublishRequest{
 		PostID:         post.ID,
@@ -162,11 +162,20 @@ func (s *Service) publishClaimed(ctx context.Context, postID int64, actor string
 	res, perr := s.Publisher.Publish(pctx, req)
 	if perr != nil {
 		code := res.ResponseCode
+		permanent := true
 		var se *social.Error
-		if errors.As(perr, &se) && se.Code != 0 {
-			code = se.Code
+		if errors.As(perr, &se) {
+			if se.Code != 0 {
+				code = se.Code
+			}
+			if se.IsAuthExpired() {
+				s.markSocialAccountExpired(post.BusinessID, post.Platform)
+				permanent = true
+			} else if se.IsTransient() {
+				permanent = false
+			}
 		}
-		return s.failPublish(post, actor, manual, key, code, perr.Error(), res.Summary)
+		return s.failPublish(post, actor, manual, key, code, perr.Error(), res.Summary, permanent)
 	}
 
 	if err := s.markPosted(postID, res.ExternalID, key); err != nil {
@@ -179,9 +188,9 @@ func (s *Service) publishClaimed(ctx context.Context, postID int64, actor string
 	return out
 }
 
-// failPublish menerapkan retry policy: backoff eksponensial sampai max_retries,
-// lalu FAILED permanen.
-func (s *Service) failPublish(post models.Post, actor string, manual bool, key string, code int, msg, summary string) PublishResult {
+// failPublish menerapkan retry policy: error transient (429/5xx/timeout) memakai
+// backoff eksponensial + jitter sampai max_retries; error permanen/auth langsung FAILED.
+func (s *Service) failPublish(post models.Post, actor string, manual bool, key string, code int, msg, summary string, permanent bool) PublishResult {
 	attempts := post.Attempts
 	if attempts <= 0 {
 		attempts = 1
@@ -192,7 +201,7 @@ func (s *Service) failPublish(post models.Post, actor string, manual bool, key s
 	}
 	out := PublishResult{PostID: post.ID, Error: msg}
 
-	if !manual && attempts < max {
+	if !manual && !permanent && attempts < max {
 		backoff := time.Duration(s.Cfg.RetryBaseSeconds) * time.Second * time.Duration(1<<(attempts-1))
 		if backoff > time.Hour {
 			backoff = time.Hour
@@ -226,10 +235,14 @@ func (s *Service) markPosted(postID int64, externalID, key string) error {
 }
 
 func (s *Service) writePublishLog(post models.Post, status string, attemptNo int, key string, code int, errMsg, externalID, summary string) error {
+	mode := strings.TrimSpace(s.Cfg.PublishMode)
+	if mode == "" {
+		mode = "mock"
+	}
 	_, err := s.Store.DB.Exec(`INSERT INTO social_publish_logs
-		(post_id, business_id, platform, attempt_no, idempotency_key, status, request_summary, response_code, error_message, published_external_id, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		post.ID, post.BusinessID, post.Platform, attemptNo, key, status, summary, code, errMsg, externalID, now())
+		(post_id, business_id, platform, publish_mode, attempt_no, idempotency_key, status, request_summary, response_code, error_message, published_external_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		post.ID, post.BusinessID, post.Platform, mode, attemptNo, key, status, summary, code, errMsg, externalID, now())
 	return err
 }
 
@@ -246,6 +259,10 @@ func (s *Service) PublishNow(ctx context.Context, postID int64, actor string) (m
 	case models.StatusApproved, models.StatusScheduled, models.StatusFailed:
 	default:
 		return models.Post{}, fmt.Errorf("%w: post berstatus %s belum bisa dipublikasikan", ErrInvalid, post.Status)
+	}
+	if post.Status == models.StatusFailed {
+		freshKey := "manual-" + randomName() + "-" + post.Platform
+		_, _ = s.Store.DB.Exec(`UPDATE content_posts SET idempotency_key = ? WHERE id = ?`, freshKey, postID)
 	}
 	ok, err := s.claim(postID, post.Status)
 	if err != nil {
@@ -272,7 +289,7 @@ func (s *Service) RetryPost(postID int64, actor string) (models.Post, error) {
 	}
 	if _, err := s.Store.DB.Exec(`UPDATE content_posts SET status = ?, attempts = 0, next_retry_at = '', error_message = '',
 		locked_at = '', idempotency_key = ?, updated_at = ? WHERE id = ?`,
-		models.StatusScheduled, "manual-"+randomName(), now(), postID); err != nil {
+		models.StatusScheduled, "manual-"+randomName()+"-"+post.Platform, now(), postID); err != nil {
 		return models.Post{}, err
 	}
 	if err := s.addLog(postID, actorOr(actor), models.StatusFailed, models.StatusScheduled, "retry manual"); err != nil {
@@ -298,7 +315,7 @@ func (s *Service) ListPublishLogs(businessID int64, limit int) ([]models.Publish
 }
 
 func (s *Service) queryPublishLogs(where string, args []any, limit int) ([]models.PublishLog, error) {
-	q := `SELECT id, post_id, business_id, platform, attempt_no, idempotency_key, status, request_summary,
+	q := `SELECT id, post_id, business_id, platform, publish_mode, attempt_no, idempotency_key, status, request_summary,
 		response_code, error_message, published_external_id, created_at FROM social_publish_logs ` + where +
 		` ORDER BY id DESC LIMIT ?`
 	rows, err := s.Store.DB.Query(q, append(args, limit)...)
@@ -309,7 +326,7 @@ func (s *Service) queryPublishLogs(where string, args []any, limit int) ([]model
 	out := []models.PublishLog{}
 	for rows.Next() {
 		var l models.PublishLog
-		if err := rows.Scan(&l.ID, &l.PostID, &l.BusinessID, &l.Platform, &l.AttemptNo, &l.IdempotencyKey,
+		if err := rows.Scan(&l.ID, &l.PostID, &l.BusinessID, &l.Platform, &l.PublishMode, &l.AttemptNo, &l.IdempotencyKey,
 			&l.Status, &l.RequestSummary, &l.ResponseCode, &l.ErrorMessage, &l.PublishedExternalID, &l.CreatedAt); err != nil {
 			return nil, err
 		}
@@ -320,15 +337,24 @@ func (s *Service) queryPublishLogs(where string, args []any, limit int) ([]model
 
 // PublishQueue = ringkasan antrean untuk dashboard admin.
 type PublishQueue struct {
-	Due        int `json:"due"`         // scheduled yang sudah jatuh tempo
-	Scheduled  int `json:"scheduled"`   // total scheduled
-	Publishing int `json:"publishing"`  // sedang dikirim
-	Failed24h  int `json:"failed_24h"`  // gagal permanen 24 jam terakhir
-	Posted24h  int `json:"posted_24h"`  // sukses 24 jam terakhir
+	Due                int    `json:"due"`         // scheduled yang sudah jatuh tempo
+	Scheduled          int    `json:"scheduled"`   // total scheduled
+	Publishing         int    `json:"publishing"`  // sedang dikirim
+	Failed24h          int    `json:"failed_24h"`  // gagal permanen 24 jam terakhir
+	Posted24h          int    `json:"posted_24h"`  // sukses 24 jam terakhir
+	PublishMode        string `json:"publish_mode"`
+	PublicMediaBaseURL string `json:"public_media_base_url"`
+	MediaHTTPSOK       bool   `json:"media_https_ok"`
+	MetaGraphVersion   string `json:"meta_graph_version"`
 }
 
 func (s *Service) PublishQueueSummary() (PublishQueue, error) {
-	var q PublishQueue
+	q := PublishQueue{
+		PublishMode:        s.Cfg.PublishMode,
+		PublicMediaBaseURL: s.Cfg.EffectivePublicMediaBaseURL(),
+		MediaHTTPSOK:       s.Cfg.IsMediaHTTPS(),
+		MetaGraphVersion:   s.Cfg.GraphVersion,
+	}
 	t := now()
 	since := time.Now().UTC().Add(-24 * time.Hour).Format(time.RFC3339)
 	if err := s.Store.DB.QueryRow(`SELECT

@@ -391,7 +391,14 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 		if err != nil {
 			return err
 		}
-		return c.JSON(fiber.Map{"data": fiber.Map{"accounts": items, "driver": cfg.SocialDriver, "publish_mode": cfg.PublishMode}})
+		return c.JSON(fiber.Map{"data": fiber.Map{
+			"accounts":              items,
+			"driver":                cfg.SocialDriver,
+			"publish_mode":          cfg.PublishMode,
+			"public_media_base_url": cfg.EffectivePublicMediaBaseURL(),
+			"media_https_ok":        cfg.IsMediaHTTPS(),
+			"meta_graph_version":    cfg.GraphVersion,
+		}})
 	})
 
 	g.Post("/social-accounts", func(c *fiber.Ctx) error {

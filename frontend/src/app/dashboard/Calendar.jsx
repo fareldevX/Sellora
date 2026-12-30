@@ -280,6 +280,7 @@ function Calendar({ business, onChanged }) {
   const [preview, setPreview] = useState(null);
   const [logsTarget, setLogsTarget] = useState(null);
   const [logs, setLogs] = useState([]);
+  const [publishLogs, setPublishLogs] = useState([]);
   const [logsLoading, setLogsLoading] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -553,10 +554,15 @@ function Calendar({ business, onChanged }) {
   const openLogs = async (post) => {
     setLogsTarget(post);
     setLogs([]);
+    setPublishLogs([]);
     setLogsLoading(true);
     try {
-      const items = await api(`/api/v1/admin/posts/${post.id}/logs`);
+      const [items, pubItems] = await Promise.all([
+        api(`/api/v1/admin/posts/${post.id}/logs`),
+        api(`/api/v1/admin/posts/${post.id}/publish-logs`),
+      ]);
       setLogs(items ?? []);
+      setPublishLogs(pubItems ?? []);
     } catch (err) {
       toast(`Gagal memuat riwayat: ${err.message}`, "error");
     } finally {
@@ -604,6 +610,16 @@ function Calendar({ business, onChanged }) {
       </div>
 
       <DashNote text={note} tone={note ? "error" : "info"} />
+      {quota && !quota.media_https_ok && (
+        <div
+          role="alert"
+          className={`rounded-sl-md border px-4 py-3 font-sl-body text-sl-label ${quota.publish_mode === "live" ? "border-sl-error/40 bg-sl-error/10 text-sl-error" : "border-sl-warning/40 bg-sl-warning/15 text-sl-on-surface"}`}
+        >
+          <strong>URL Media Belum HTTPS:</strong>{" "}
+          <code>{quota.public_media_base_url || "-"}</code>. Mode aktif:{" "}
+          <strong>{(quota.publish_mode || "mock").toUpperCase()}</strong>.
+        </div>
+      )}
       {busy && <DashSpinner label="Menghubungi AI / menyimpan…" />}
       {promotionId > 0 && (
         <DashPanel
@@ -754,7 +770,8 @@ function Calendar({ business, onChanged }) {
           {quota && (
             <p className="font-sl-body font-semibold text-sl-agent">
               Sisa kuota AI: {quota.ai_left} dari {quota.ai_quota} generate
-              bulan ini (mode {quota.ai_mode})
+              bulan ini (mode {quota.ai_mode}) · Publish:{" "}
+              {(quota.publish_mode || "mock").toUpperCase()}
             </p>
           )}
         </div>
@@ -872,6 +889,14 @@ function Calendar({ business, onChanged }) {
                         </span>
                       )}
                     </div>
+                    {post.remote_post_id && (
+                      <p className="font-sl-body text-[12px] text-sl-muted break-all">
+                        external_post_id:{" "}
+                        <span className="font-mono font-semibold text-sl-on-surface">
+                          {post.remote_post_id}
+                        </span>
+                      </p>
+                    )}
                     {post.error_message && (
                       <p
                         role="alert"
@@ -1662,6 +1687,47 @@ function Calendar({ business, onChanged }) {
                     );
                   })}
                 </ol>
+              )}
+              {!logsLoading && publishLogs.length > 0 && (
+                <div className="mt-5 border-t border-sl-border pt-4">
+                  <h4 className="font-sl-display text-sl-body font-bold text-sl-on-surface">
+                    Log Publikasi Medsos
+                  </h4>
+                  <ul className="mt-2 space-y-2">
+                    {publishLogs.map((pl) => (
+                      <li
+                        key={pl.id}
+                        className="rounded-sl-sm border border-sl-border bg-sl-neutral/35 px-3 py-2 font-sl-body text-[12px]"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-sl-on-surface">
+                            Percobaan #{pl.attempt_no} ·{" "}
+                            <span className="uppercase">
+                              {pl.publish_mode || "mock"}
+                            </span>
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 font-bold ${pl.status === "success" ? "bg-sl-success/15 text-sl-success" : pl.status === "skipped" ? "bg-sl-neutral text-sl-muted" : "bg-sl-error/15 text-sl-error"}`}
+                          >
+                            {pl.status}
+                            {pl.response_code ? ` (${pl.response_code})` : ""}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-sl-muted break-all">
+                          external_post_id:{" "}
+                          <span className="font-mono text-sl-on-surface">
+                            {pl.published_external_id || "-"}
+                          </span>
+                        </p>
+                        {pl.error_message && (
+                          <p className="mt-1 text-sl-error break-words">
+                            {pl.error_message}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </div>
 
