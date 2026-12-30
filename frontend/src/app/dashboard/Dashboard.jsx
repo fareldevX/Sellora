@@ -5,7 +5,7 @@ import '@fontsource/plus-jakarta-sans/800.css'
 import '@fontsource/jetbrains-mono/400.css'
 import '@fontsource/jetbrains-mono/600.css'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, getToken, setRole, setToken } from '../../lib/api.js'
 import { toast } from '../../lib/toast.js'
 import { navigate } from '../router.js'
@@ -182,7 +182,11 @@ function Dashboard({ path }) {
   const [overview, setOverview] = useState(null)
   const [posts, setPosts] = useState([])
   const [bookkeeping, setBookkeeping] = useState(null)
+  const [bookkeepingError, setBookkeepingError] = useState('')
   const [agentPaused, setAgentPaused] = useState(false)
+  const [agentRunning, setAgentRunning] = useState(false)
+  const agentGuard = useRef(false)
+  const pauseGuard = useRef(false)
   const [posterProductId, setPosterProductId] = useState('')
   const [refreshTick, setRefreshTick] = useState(0)
 
@@ -191,16 +195,19 @@ function Dashboard({ path }) {
       const [ov, postList, bk] = await Promise.all([
         api('/api/v1/admin/overview'),
         api('/api/v1/admin/posts'),
-        api('/api/v1/admin/bookkeeping/state').catch(() => null),
+        api('/api/v1/admin/bookkeeping/state').then(data => ({ data }), error => ({ error })),
       ])
       setOverview(ov)
       setPosts(Array.isArray(postList) ? postList : [])
-      if (bk) {
-        setBookkeeping(bk)
-        setAgentPaused(Boolean(bk.paused))
+      if (bk.data) {
+        setBookkeeping(bk.data)
+        setBookkeepingError('')
+        setAgentPaused(Boolean(bk.data.paused))
+      } else if (bk.error) {
+        setBookkeepingError(bk.error.message)
       }
-    } catch {
-      // Abaikan error sinkronisasi latar belakang; komponen anak menampilkan error masing-masing
+    } catch (err) {
+      setBookkeepingError(err.message)
     }
   }, [])
 
@@ -234,18 +241,21 @@ function Dashboard({ path }) {
     Promise.all([
       api('/api/v1/admin/overview'),
       api('/api/v1/admin/posts'),
-      api('/api/v1/admin/bookkeeping/state').catch(() => null),
+      api('/api/v1/admin/bookkeeping/state').then(data => ({ data }), error => ({ error })),
     ])
       .then(([ov, postList, bk]) => {
         if (!alive) return
         setOverview(ov)
         setPosts(Array.isArray(postList) ? postList : [])
-        if (bk) {
-          setBookkeeping(bk)
-          setAgentPaused(Boolean(bk.paused))
+        if (bk.data) {
+          setBookkeeping(bk.data)
+          setBookkeepingError('')
+          setAgentPaused(Boolean(bk.data.paused))
+        } else if (bk.error) {
+          setBookkeepingError(bk.error.message)
         }
       })
-      .catch(() => {})
+      .catch(err => { if (alive) setBookkeepingError(err.message) })
     return () => {
       alive = false
     }
@@ -255,7 +265,26 @@ function Dashboard({ path }) {
     setRefreshTick((n) => n + 1)
   }, [])
 
+  async function runAgent() {
+    if (agentGuard.current || agentPaused) return
+    agentGuard.current = true
+    setAgentRunning(true)
+    const poll = setInterval(() => { void refreshData() }, 2000)
+    try {
+      await api('/api/v1/admin/bookkeeping/agent/run', { method: 'POST', body: '{}' })
+      toast('Analisis selesai. Periksa usulan agen.', 'success')
+    } catch (err) { toast('Analisis gagal: ' + err.message, 'error') }
+    finally {
+      clearInterval(poll)
+      await refreshData()
+      agentGuard.current = false
+      setAgentRunning(false)
+    }
+  }
+
   async function toggleAgentPause() {
+    if (pauseGuard.current) return
+    pauseGuard.current = true
     const next = !agentPaused
     setAgentPaused(next)
     try {
@@ -267,8 +296,11 @@ function Dashboard({ path }) {
         setBookkeeping((prev) => ({ ...(prev ?? {}), paused: updated.paused }))
       }
       toast(next ? 'Agen dijeda' : 'Agen dilanjutkan', 'success')
-    } catch {
-      toast(next ? 'Agen dijeda (lokal)' : 'Agen dilanjutkan (lokal)', 'info')
+    } catch (err) {
+      setAgentPaused(!next)
+      toast('Gagal mengubah status agen: ' + err.message, 'error')
+    } finally {
+      pauseGuard.current = false
     }
   }
 
@@ -309,13 +341,15 @@ function Dashboard({ path }) {
     return items
   }, [pendingJournals, pendingPosts])
 
-  const agentLogs = bookkeeping?.agent_logs ?? []
+  const agentLogs = useMemo(() => bookkeeping?.agent_logs ?? [], [bookkeeping])
   const agentStep = useMemo(() => {
+    if (agentRunning) return 1
     if (pendingJournals.length > 0 || pendingPosts.length > 0) return 2 // Menunggu Persetujuan
+    if (agentLogs[0]?.status === 'done') return 3
     if ((bookkeeping?.journals ?? []).some((j) => j.status === 'locked')) return 3 // Selesai
     if (agentLogs.length > 0) return 1
     return 0
-  }, [pendingJournals.length, pendingPosts.length, bookkeeping, agentLogs.length])
+  }, [pendingJournals.length, pendingPosts.length, bookkeeping, agentLogs, agentRunning])
 
   if (checking) {
     return (
@@ -332,6 +366,12 @@ function Dashboard({ path }) {
   }
 
   const renderPage = () => {
+    if (['/dashboard/ledger', '/dashboard/approvals'].includes(path) && (!bookkeeping || bookkeepingError)) {
+      return <DashPanel title="Data pembukuan">
+        {bookkeepingError ? <><DashNote tone="error" text={`Data pembukuan gagal dimuat: ${bookkeepingError}`} />
+          <button type="button" className={dashBtnGhost} onClick={refreshData}>Coba lagi</button></> : <DashSpinner label="Memuat data pembukuan…" />}
+      </DashPanel>
+    }
     switch (path) {
       case '/dashboard/profile':
         return <Profile business={business} onSaved={setBusiness} />
@@ -349,6 +389,8 @@ function Dashboard({ path }) {
             business={business}
             bookkeeping={bookkeeping}
             agentPaused={agentPaused}
+            agentRunning={agentRunning}
+            onAgentRun={runAgent}
             onChanged={refreshData}
             onCreateContent={handleCreateContent}
           />
@@ -372,6 +414,7 @@ function Dashboard({ path }) {
             pendingPosts={pendingPosts}
             pendingJournals={pendingJournals}
             ledgerSummary={bookkeeping?.summary}
+            ledgerAccounts={bookkeeping?.accounts ?? []}
             topRecommendation={bookkeeping?.top_recommendation}
             onChanged={triggerRefresh}
             onCreateContentForProduct={handleCreateContent}

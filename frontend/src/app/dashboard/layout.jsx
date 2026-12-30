@@ -22,28 +22,41 @@ import {
 } from './ui/DashIcons.jsx'
 import { DashVerifyBadge } from './ui/DashPrimitives.jsx'
 
-const SIDEBAR_NAV = [
-  { href: '/dashboard', label: 'Beranda', Icon: IconHome, match: ['/dashboard'] },
-  { href: '/dashboard/ledger', label: 'Transaksi & Jurnal', Icon: IconReceipt, match: ['/dashboard/ledger'] },
+const SIDEBAR_GROUPS = [
   {
-    href: '/dashboard/calendar',
-    label: 'Konten',
-    Icon: IconCalendar,
-    match: ['/dashboard/calendar', '/dashboard/posters', '/dashboard/menus'],
+    label: 'Utama',
+    items: [{ href: '/dashboard', label: 'Beranda', Icon: IconHome, match: ['/dashboard'] }],
   },
   {
-    href: '/dashboard/approvals',
-    label: 'Persetujuan',
-    Icon: IconTaskAlt,
-    match: ['/dashboard/approvals'],
-    showBadge: true,
+    label: 'Operasional',
+    items: [
+      { href: '/dashboard/ledger', label: 'Transaksi & Jurnal', Icon: IconReceipt, match: ['/dashboard/ledger'] },
+      {
+        href: '/dashboard/calendar',
+        label: 'Konten',
+        Icon: IconCalendar,
+        match: ['/dashboard/calendar', '/dashboard/posters', '/dashboard/menus'],
+      },
+      {
+        href: '/dashboard/approvals',
+        label: 'Persetujuan',
+        Icon: IconTaskAlt,
+        match: ['/dashboard/approvals'],
+        showBadge: true,
+      },
+    ],
   },
-  { href: '/dashboard/reports', label: 'Laporan', Icon: IconBarChart, match: ['/dashboard/reports'] },
   {
-    href: '/dashboard/profile',
-    label: 'Pengaturan',
-    Icon: IconSettings,
-    match: ['/dashboard/profile', '/dashboard/accounts'],
+    label: 'Manajemen',
+    items: [
+      { href: '/dashboard/reports', label: 'Laporan', Icon: IconBarChart, match: ['/dashboard/reports'] },
+      {
+        href: '/dashboard/profile',
+        label: 'Pengaturan',
+        Icon: IconSettings,
+        match: ['/dashboard/profile', '/dashboard/accounts'],
+      },
+    ],
   },
 ]
 
@@ -265,33 +278,40 @@ function Layout({
 
           </div>
 
-          <nav aria-label="Navigasi Dashboard" className="flex flex-col gap-1">
-            {SIDEBAR_NAV.map((item) => {
-              const Icon = item.Icon
-              const active = item.match.includes(path)
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={active ? 'page' : undefined}
-                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-sl-md font-sl-body text-sl-label min-h-[44px] transition-colors duration-200 ${
-                    active
-                      ? 'bg-sl-dawn/65 text-sl-on-surface font-bold'
-                      : 'text-sl-muted hover:bg-sl-neutral hover:text-sl-on-surface'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="w-5 h-5 shrink-0" />
-                    <span>{item.label}</span>
-                  </span>
-                  {item.showBadge && pendingCount > 0 && (
-                    <span className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full bg-sl-warning text-sl-on-warning font-sl-number text-[12px] font-bold tabular-nums">
-                      {pendingCount}
-                    </span>
-                  )}
-                </Link>
-              )
-            })}
+          <nav aria-label="Navigasi Dashboard" className="flex flex-col gap-5">
+            {SIDEBAR_GROUPS.map((group) => (
+              <div key={group.label} className="flex flex-col gap-1">
+                <p className="px-3.5 pb-1 font-sl-body text-[10px] font-bold uppercase tracking-[0.16em] text-sl-muted/75">
+                  {group.label}
+                </p>
+                {group.items.map((item) => {
+                  const Icon = item.Icon
+                  const active = item.match.includes(path)
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      aria-current={active ? 'page' : undefined}
+                      className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-sl-md font-sl-body text-sl-label min-h-[44px] transition-colors duration-200 ${
+                        active
+                          ? 'bg-sl-dawn/65 text-sl-on-surface font-bold'
+                          : 'text-sl-muted hover:bg-sl-neutral hover:text-sl-on-surface'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon className="w-5 h-5 shrink-0" />
+                        <span>{item.label}</span>
+                      </span>
+                      {item.showBadge && pendingCount > 0 && (
+                        <span className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full bg-sl-warning text-sl-on-warning font-sl-number text-[12px] font-bold tabular-nums">
+                          {pendingCount}
+                        </span>
+                      )}
+                    </Link>
+                  )
+                })}
+              </div>
+            ))}
           </nav>
         </div>
 

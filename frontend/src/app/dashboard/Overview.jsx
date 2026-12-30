@@ -16,9 +16,9 @@ import {
   DashPanel,
   DashSkeleton,
   DashStatusBadge,
-  HoldApproveButton,
   dashBtnDanger,
   dashBtnGhost,
+  dashBtnPrimary,
   dashBtnSecondary,
 } from './ui/DashPrimitives.jsx'
 
@@ -55,6 +55,7 @@ function Overview({
   pendingPosts = [],
   pendingJournals = [],
   ledgerSummary,
+  ledgerAccounts = [],
   topRecommendation,
   onChanged,
   onCreateContentForProduct,
@@ -64,6 +65,18 @@ function Overview({
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState('')
   const [rejectTarget, setRejectTarget] = useState(null)
+  const [approveTarget, setApproveTarget] = useState(null)
+  const [finance, setFinance] = useState(null)
+  const [financeError, setFinanceError] = useState('')
+  const [financeRetry, setFinanceRetry] = useState(0)
+
+  useEffect(() => {
+    let alive = true
+    api('/api/v1/admin/bookkeeping/reports')
+      .then(report => { if (alive) { setFinance(report); setFinanceError('') } })
+      .catch(err => { if (alive) { setFinance(null); setFinanceError(err.message) } })
+    return () => { alive = false }
+  }, [ledgerSummary, financeRetry])
 
   const verified = (business?.verification_status ?? 'verified') === 'verified'
 
@@ -111,8 +124,10 @@ function Overview({
       toast(`Konten #${post.id} disetujui`, 'success')
       await loadLocal()
       onChanged?.()
+      return true
     } catch (err) {
       toast(`Gagal menyetujui: ${err.message}`, 'error')
+      return false
     } finally {
       setBusyId('')
     }
@@ -129,6 +144,7 @@ function Overview({
       setRejectTarget(null)
       await loadLocal()
       onChanged?.()
+      return true
     } catch (err) {
       toast(`Gagal menolak: ${err.message}`, 'error')
     } finally {
@@ -146,8 +162,10 @@ function Overview({
       toast(`Jurnal #${journal.id} dikunci`, 'success')
       await loadLocal()
       onChanged?.()
+      return true
     } catch (err) {
       toast(`Gagal mengunci jurnal: ${err.message}`, 'error')
+      return false
     } finally {
       setBusyId('')
     }
@@ -354,11 +372,9 @@ function Overview({
                   </header>
 
                   <footer className="flex flex-wrap items-center gap-2.5">
-                    <HoldApproveButton
-                      label="Tahan Setujui"
-                      disabled={busyId === key}
-                      onApprove={() => approveJournal(j)}
-                    />
+                    <button type="button" className={dashBtnPrimary} disabled={Boolean(busyId)} onClick={() => setApproveTarget({ kind: 'journal', item: j })}>
+                      <IconTaskAlt className="h-4 w-4" />Setujui &amp; kunci
+                    </button>
                     <Link href="/dashboard/ledger" className={dashBtnGhost}>
                       Ubah
                     </Link>
@@ -396,11 +412,9 @@ function Overview({
                   </header>
 
                   <footer className="flex flex-wrap items-center gap-2.5">
-                    <HoldApproveButton
-                      label="Tahan Setujui"
-                      disabled={busyId === key}
-                      onApprove={() => approvePost(post)}
-                    />
+                    <button type="button" className={dashBtnPrimary} disabled={Boolean(busyId)} onClick={() => setApproveTarget({ kind: 'post', item: post })}>
+                      <IconTaskAlt className="h-4 w-4" />Setujui
+                    </button>
                     <Link href="/dashboard/calendar" className={dashBtnGhost}>
                       Ubah
                     </Link>
@@ -421,9 +435,9 @@ function Overview({
       </section>
 
       {/* Ringkasan keuangan tambahan */}
-      {ledgerSummary && ledgerSummary.transaction_count > 0 && (
+      {finance && (
         <section aria-labelledby="heading-ringkasan-keuangan" className="flex flex-col gap-3.5">
-          <h2 id="heading-ringkasan-keuangan" className="font-sl-display text-sl-title font-bold text-sl-on-surface">Ringkasan Pembukuan</h2>
+          <h2 id="heading-ringkasan-keuangan" className="font-sl-display text-sl-title font-bold text-sl-on-surface">Ringkasan Pembukuan · {finance.from} – {finance.to}</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch">
             <Link
               href="/dashboard/reports"
@@ -431,7 +445,7 @@ function Overview({
             >
               <span className="font-sl-body text-sl-label font-semibold text-sl-muted">Omzet Tercatat</span>
               <p className="font-sl-number text-sl-title font-semibold text-sl-on-surface tabular-nums">
-                {rupiah(ledgerSummary.total_revenue)}
+                {rupiah(finance.revenue - finance.returns)}
               </p>
               <span className="font-sl-body text-[12px] text-sl-muted">Dari transaksi penjualan</span>
             </Link>
@@ -441,27 +455,35 @@ function Overview({
             >
               <span className="font-sl-body text-sl-label font-semibold text-sl-muted">Estimasi Laba</span>
               <p className="font-sl-number text-sl-title font-semibold text-sl-success tabular-nums">
-                {rupiah(ledgerSummary.estimated_profit)}
+                {rupiah(finance.profit)}
               </p>
               <span className="font-sl-body text-[12px] text-sl-muted">Setelah biaya tercatat</span>
             </Link>
             <Link
-              href="/dashboard/ledger"
+              href="/dashboard/reports"
               className="bg-sl-surface rounded-sl-lg p-5 border border-sl-border flex flex-col gap-1 hover:border-sl-primary/60"
             >
-              <span className="font-sl-body text-sl-label font-semibold text-sl-muted">Selisih Ditemukan</span>
-              <p
-                className={`font-sl-number text-sl-title font-semibold tabular-nums ${
-                  ledgerSummary.mismatch_count > 0 ? 'text-sl-error' : 'text-sl-success'
-                }`}
-              >
-                {ledgerSummary.mismatch_count} item
-              </p>
-              <span className="font-sl-body text-[12px] text-sl-muted">Rekonsiliasi mutasi vs penjualan</span>
+              <span className="font-sl-body text-sl-label font-semibold text-sl-muted">Saldo Kas &amp; Bank</span>
+              <p className="font-sl-number text-sl-title font-semibold text-sl-on-surface tabular-nums">{rupiah(finance.cash_closing)}</p>
+              <span className="font-sl-body text-[12px] text-sl-muted">Saldo akhir jurnal terkunci</span>
             </Link>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {[['1201','Piutang usaha'], ['2101','Utang usaha'], ['1301','Persediaan']].map(([code, label]) => {
+              const account = ledgerAccounts.find(a => a.code === code)
+              return <Link key={code} href="/dashboard/ledger" className="flex flex-col gap-1 rounded-sl-lg border border-sl-border bg-sl-surface p-4 hover:border-sl-primary/60">
+                <span className="text-sl-label font-semibold text-sl-muted">{label}</span>
+                <span className="font-sl-number text-sl-title font-semibold">{account ? rupiah(account.balance) : 'Belum tersedia'}</span>
+                <span className="text-[12px] text-sl-muted">Saldo akun jurnal terkunci</span>
+              </Link>
+            })}
           </div>
         </section>
       )}
+      {financeError && <DashPanel title="Ringkasan Pembukuan">
+        <DashNote text={`Ringkasan gagal dimuat: ${financeError}`} tone="error" />
+        <button type="button" className={dashBtnGhost} onClick={() => setFinanceRetry(n => n + 1)}>Coba lagi</button>
+      </DashPanel>}
 
       {/* 3. KARTU REKOMENDASI PROMOSI */}
       <section aria-labelledby="heading-rekomendasi" className="flex flex-col gap-3.5">
@@ -544,6 +566,14 @@ function Overview({
         )}
       </section>
 
+      <DashConfirm open={Boolean(approveTarget)} title={`Setujui ${approveTarget?.kind === 'journal' ? 'jurnal' : 'konten'} #${approveTarget?.item?.id ?? ''}?`}
+        message={approveTarget?.kind === 'journal' ? 'Jurnal akan dikunci dan masuk laporan keuangan.' : 'Konten akan melanjutkan alur persetujuan.'}
+        confirmLabel="Setujui" busy={Boolean(busyId)} onCancel={() => setApproveTarget(null)}
+        onConfirm={async () => {
+          if (!approveTarget) return
+          const ok = await (approveTarget.kind === 'journal' ? approveJournal(approveTarget.item) : approvePost(approveTarget.item))
+          if (ok) setApproveTarget(null)
+        }} />
       <DashConfirm
         open={Boolean(rejectTarget)}
         title={`Tolak ${rejectTarget?.kind === 'journal' ? 'jurnal' : 'konten'} #${rejectTarget?.item?.id ?? ''}?`}

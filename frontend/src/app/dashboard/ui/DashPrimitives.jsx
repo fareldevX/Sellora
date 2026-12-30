@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { IconClose } from './DashIcons.jsx'
 
 export const dashInput =
-  'w-full min-h-[44px] rounded-sl-md border border-sl-border bg-sl-neutral/55 px-3.5 py-2.5 font-sl-body text-sl-body text-sl-on-surface placeholder:text-sl-muted/75 focus:border-sl-primary focus:bg-sl-surface focus:outline-none transition-colors duration-200'
+  'w-full min-h-[44px] rounded-sl-md border border-sl-border bg-sl-neutral/55 px-3.5 py-2.5 font-sl-body text-sl-body text-sl-on-surface placeholder:text-sl-muted/75 focus:border-sl-primary focus:bg-sl-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-sl-primary/50 transition-colors duration-200'
 
 export const dashBtnBase =
   'inline-flex items-center justify-center gap-2 rounded-full font-sl-body text-sl-label font-semibold min-h-[44px] px-5 py-2 transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none cursor-pointer focus-visible:outline-2 focus-visible:outline-sl-primary'
@@ -30,6 +30,8 @@ const STATUS_BADGES = {
   failed: { label: 'Gagal', cls: 'bg-sl-error/12 text-sl-error border border-sl-error/30' },
   archived: { label: 'Diarsipkan', cls: 'bg-sl-border/70 text-sl-muted' },
   locked: { label: 'Terkunci', cls: 'bg-sl-success text-sl-surface' },
+  pending: { label: 'Menunggu persetujuan', cls: 'bg-sl-warning text-sl-on-warning' },
+  recorded: { label: 'Tercatat', cls: 'bg-sl-success text-sl-surface' },
   rejected: { label: 'Ditolak', cls: 'bg-sl-error/12 text-sl-error border border-sl-error/30' },
 }
 
@@ -119,20 +121,45 @@ export function DashConfirm({
   onConfirm,
   onCancel,
 }) {
+  const titleId = useId()
+  const messageId = useId()
+  const dialog = useRef(null)
+  const handlers = useRef({ busy, onCancel })
+  useEffect(() => { handlers.current = { busy, onCancel } }, [busy, onCancel])
+  useEffect(() => {
+    if (!open) return
+    const previous = document.activeElement
+    const node = dialog.current
+    const focusable = () => [...(node?.querySelectorAll('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), [tabindex="0"]') ?? [])]
+    focusable()[0]?.focus()
+    const keydown = e => {
+      if (e.key === 'Escape' && !handlers.current.busy) { e.preventDefault(); handlers.current.onCancel?.(); return }
+      if (e.key !== 'Tab') return
+      const elements = focusable()
+      if (!elements.length) { e.preventDefault(); return }
+      if (e.shiftKey && document.activeElement === elements[0]) { e.preventDefault(); elements.at(-1).focus() }
+      else if (!e.shiftKey && document.activeElement === elements.at(-1)) { e.preventDefault(); elements[0].focus() }
+    }
+    document.addEventListener('keydown', keydown)
+    return () => { document.removeEventListener('keydown', keydown); if (previous instanceof HTMLElement && previous.isConnected) previous.focus() }
+  }, [open])
   if (!open) return null
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-sl-night/60 p-4 backdrop-blur-xs sm:items-center"
       role="dialog"
       aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={message ? messageId : undefined}
       onClick={() => !busy && onCancel?.()}
     >
       <div
+          ref={dialog}
         className="w-full max-w-md rounded-sl-lg border border-sl-border bg-sl-surface p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
-          <h3 className="font-sl-display text-sl-title font-bold text-sl-on-surface">{title}</h3>
+            <h3 id={titleId} className="font-sl-display text-sl-title font-bold text-sl-on-surface">{title}</h3>
           <button
             type="button"
             disabled={busy}
@@ -143,7 +170,7 @@ export function DashConfirm({
             <IconClose className="w-4 h-4" />
           </button>
         </div>
-        {message && <p className="mt-2 font-sl-body text-sl-body text-sl-muted">{message}</p>}
+          {message && <p id={messageId} className="mt-2 font-sl-body text-sl-body text-sl-muted">{message}</p>}
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           <button type="button" onClick={onCancel} disabled={busy} className={dashBtnGhost}>
             Batal
@@ -174,6 +201,7 @@ export function HoldApproveButton({
   variant = 'primary',
   disabled = false,
   onApprove,
+  icon: ActionIcon,
 }) {
   const [progress, setProgress] = useState(0)
   const [armed, setArmed] = useState(false)
@@ -260,6 +288,7 @@ export function HoldApproveButton({
           strokeLinecap="round"
         />
       </svg>
+      {ActionIcon && <ActionIcon className="h-4 w-4 shrink-0" />}
       <span>{text}</span>
     </button>
   )

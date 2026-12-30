@@ -1,11 +1,18 @@
 import { useState } from 'react'
 import { api, rupiah } from '../../lib/api.js'
 import { toast } from '../../lib/toast.js'
+import BookkeepingFoundation from './BookkeepingFoundation.jsx'
+import SubledgerPanel from './SubledgerPanel.jsx'
+import ReconciliationPanel from './ReconciliationPanel.jsx'
+import BookkeepingAgent from './BookkeepingAgent.jsx'
+import { useDashList } from './ui/useDashList.js'
+import { DashListControls, DashListFooter, DashListEmpty } from './ui/DashListControls.jsx'
 import {
   IconBot,
   IconCheckCircle,
   IconSparkle,
-  IconUpload,
+  IconTaskAlt,
+  IconReceipt,
 } from './ui/DashIcons.jsx'
 import {
   DashConfirm,
@@ -13,46 +20,43 @@ import {
   DashPanel,
   DashSpinner,
   DashStatusBadge,
-  HoldApproveButton,
   dashBtnDanger,
-  dashBtnDark,
   dashBtnGhost,
   dashBtnPrimary,
   dashBtnSecondary,
   dashInput,
 } from './ui/DashPrimitives.jsx'
 
-const MATCH_STYLE = {
-  matched: { label: 'Cocok', cls: 'bg-sl-success/12 text-sl-success' },
-  mismatch: { label: 'Selisih', cls: 'bg-sl-error/12 text-sl-error' },
-  uncategorized: { label: 'Belum Dikategorikan', cls: 'bg-sl-warning/35 text-sl-on-warning' },
-}
+const journalText = j => [j.id, j.title, j.entry_date, j.status, ...(j.lines ?? []).map(l => l.account_name)].join(' ')
+const journalStatus = j => j.status
+const journalOptions = [['draft','Menunggu'], ['locked','Terkunci'], ['rejected','Ditolak']]
 
-function MatchBadge({ status }) {
-  const cfg = MATCH_STYLE[status] ?? MATCH_STYLE.uncategorized
-  return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-sl-body text-[12px] font-semibold whitespace-nowrap ${cfg.cls}`}>
-      {cfg.label}
-    </span>
-  )
-}
-
-function Ledger({ bookkeeping, agentPaused, onChanged, onCreateContent }) {
-  const [mutCsv, setMutCsv] = useState('')
-  const [salesCsv, setSalesCsv] = useState('')
+function Ledger({ bookkeeping, agentPaused, agentRunning, onAgentRun, onChanged, onCreateContent }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [editingJournal, setEditingJournal] = useState(null)
+  const [reversal, setReversal] = useState(null)
   const [rejectTarget, setRejectTarget] = useState(null)
-  const [tab, setTab] = useState('mutations') // mutations | sales
+  const [approveTarget, setApproveTarget] = useState(null)
+  const [discardEdit, setDiscardEdit] = useState(false)
+
 
   const state = bookkeeping ?? {}
   const mutations = state.mutations ?? []
-  const sales = state.sales ?? []
   const journals = state.journals ?? []
+  const journalList = useDashList(journals, journalText, journalStatus)
   const summary = state.summary ?? {}
   const topRec = state.top_recommendation
   const isMock = (state.mode ?? 'mock') === 'mock'
+  const editDebit = (editingJournal?.lines ?? []).reduce((sum, l) => sum + Number(l.debit || 0), 0)
+  const editCredit = (editingJournal?.lines ?? []).reduce((sum, l) => sum + Number(l.credit || 0), 0)
+  const editAmount = journals.find(j => j.id === editingJournal?.id)?.total_debit ?? 0
+  function cancelEdit() {
+    const original = journals.find(j => j.id === editingJournal?.id)
+    const values = j => JSON.stringify([j?.title, ...(j?.lines ?? []).map(l => [l.account_id, Number(l.debit), Number(l.credit)])])
+    if (values(original) !== values(editingJournal)) setDiscardEdit(true)
+    else setEditingJournal(null)
+  }
 
   async function runAction(label, task) {
     setBusy(true)
@@ -70,53 +74,6 @@ function Ledger({ bookkeeping, agentPaused, onChanged, onCreateContent }) {
       setBusy(false)
     }
   }
-
-  const handleLoadDemo = () =>
-    runAction('Muat data sintetis demo', () =>
-      api('/api/v1/admin/bookkeeping/demo', { method: 'POST', body: '{}' }),
-    )
-
-  const handleImportMutations = async (e) => {
-    e.preventDefault()
-    if (!mutCsv.trim()) {
-      toast('Isi atau pilih file CSV mutasi bank dulu', 'error')
-      return
-    }
-    const ok = await runAction('Upload CSV mutasi bank', () =>
-      api('/api/v1/admin/bookkeeping/mutations/import', {
-        method: 'POST',
-        body: JSON.stringify({ csv: mutCsv }),
-      }),
-    )
-    if (ok) setMutCsv('')
-  }
-
-  const handleImportSales = async (e) => {
-    e.preventDefault()
-    if (!salesCsv.trim()) {
-      toast('Isi atau pilih file CSV penjualan dulu', 'error')
-      return
-    }
-    const ok = await runAction('Upload CSV penjualan', () =>
-      api('/api/v1/admin/bookkeeping/sales/import', {
-        method: 'POST',
-        body: JSON.stringify({ csv: salesCsv }),
-      }),
-    )
-    if (ok) setSalesCsv('')
-  }
-
-  const readFileInto = (setter) => (event) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    file.text().then(setter).catch(() => toast('Gagal membaca berkas CSV', 'error'))
-    event.target.value = ''
-  }
-
-  const handleRunAgent = () =>
-    runAction('Jalankan Agen Pembukuan', () =>
-      api('/api/v1/admin/bookkeeping/agent/run', { method: 'POST', body: '{}' }),
-    )
 
   const handleApproveJournal = (journal) =>
     runAction(`Kunci jurnal #${journal.id}`, () =>
@@ -154,6 +111,17 @@ function Ledger({ bookkeeping, agentPaused, onChanged, onCreateContent }) {
     if (ok) setEditingJournal(null)
   }
 
+  const handleReverse = async (event) => {
+    event.preventDefault()
+    if (!reversal || busy) return
+    const ok = await runAction(`Buat pembalikan jurnal #${reversal.id}`, () =>
+      api(`/api/v1/admin/bookkeeping/journals/${reversal.id}/reverse`, {
+        method: 'POST', body: JSON.stringify({ date: reversal.date, reason: reversal.reason }),
+      }),
+    )
+    if (ok) setReversal(null)
+  }
+
   return (
     <div className="flex flex-col gap-6 min-w-0">
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -174,23 +142,20 @@ function Ledger({ bookkeeping, agentPaused, onChanged, onCreateContent }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" disabled={busy} onClick={handleLoadDemo} className={dashBtnSecondary}>
-            Muat Data Demo
-          </button>
-          <button
-            type="button"
-            disabled={busy || agentPaused}
-            onClick={handleRunAgent}
-            className={dashBtnPrimary}
-          >
-            <IconBot className="w-4 h-4" />
-            {agentPaused ? 'Agen Dijeda' : 'Jalankan Agen Pembukuan'}
+          <button type="button" disabled title="Data demo belum tersedia" className={dashBtnSecondary}>Muat Data Demo</button>
+          <button type="button" disabled={agentPaused || agentRunning} onClick={onAgentRun} className={dashBtnPrimary}>
+            <IconBot className="h-4 w-4" />{agentRunning ? 'Menganalisis…' : agentPaused ? 'Agen Dijeda' : 'Jalankan Agen Pembukuan'}
           </button>
         </div>
       </header>
 
       <DashNote text={note} tone={note ? 'error' : 'info'} />
+      <BookkeepingAgent state={state} onChanged={onChanged} />
       {busy && <DashSpinner label="Memproses pembukuan…" />}
+
+      <BookkeepingFoundation accounts={state.accounts ?? []} transactions={state.transactions ?? []} onChanged={onChanged} />
+      <SubledgerPanel accounts={state.accounts ?? []} onChanged={onChanged} />
+      <ReconciliationPanel state={state} onChanged={onChanged} />
 
       {/* Ringkasan Rekonsiliasi */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -220,89 +185,28 @@ function Ledger({ bookkeeping, agentPaused, onChanged, onCreateContent }) {
         </div>
       </div>
 
-      {/* Upload CSV Mutasi & Penjualan */}
-      <div className="grid gap-5 lg:grid-cols-2 min-w-0">
-        <DashPanel
-          title="Upload CSV Mutasi Bank"
-          subtitle="Kolom: tanggal, keterangan, referensi, nominal, arah (in/out), kanal"
-          action={
-            <button
-              type="button"
-              onClick={() => setMutCsv(state.mutations_template || '')}
-              className="font-sl-body text-sl-label font-semibold text-sl-primary hover:underline cursor-pointer"
-            >
-              Isi template
-            </button>
-          }
-        >
-          <form onSubmit={handleImportMutations} className="flex flex-col gap-3 min-w-0">
-            <input type="file" accept=".csv,text/csv" onChange={readFileInto(setMutCsv)} className="block w-full max-w-full text-sl-label text-sl-muted" />
-            <textarea
-              value={mutCsv}
-              onChange={(e) => setMutCsv(e.target.value)}
-              rows={4}
-              placeholder="tanggal,keterangan,referensi,nominal,arah,kanal"
-              className={dashInput}
-            />
-            <div>
-              <button disabled={busy} className={dashBtnDark}>
-                <IconUpload className="w-4 h-4" />
-                Upload Mutasi
-              </button>
-            </div>
-          </form>
-        </DashPanel>
-
-        <DashPanel
-          title="Upload CSV Penjualan"
-          subtitle="Kolom: tanggal, referensi, produk, qty, nominal, biaya_admin, kanal"
-          action={
-            <button
-              type="button"
-              onClick={() => setSalesCsv(state.sales_template || '')}
-              className="font-sl-body text-sl-label font-semibold text-sl-primary hover:underline cursor-pointer"
-            >
-              Isi template
-            </button>
-          }
-        >
-          <form onSubmit={handleImportSales} className="flex flex-col gap-3 min-w-0">
-            <input type="file" accept=".csv,text/csv" onChange={readFileInto(setSalesCsv)} className="block w-full max-w-full text-sl-label text-sl-muted" />
-            <textarea
-              value={salesCsv}
-              onChange={(e) => setSalesCsv(e.target.value)}
-              rows={4}
-              placeholder="tanggal,referensi,produk,qty,nominal,biaya_admin,kanal"
-              className={dashInput}
-            />
-            <div>
-              <button disabled={busy} className={dashBtnDark}>
-                <IconUpload className="w-4 h-4" />
-                Upload Penjualan
-              </button>
-            </div>
-          </form>
-        </DashPanel>
-      </div>
-
       {/* Draf & Riwayat Jurnal */}
       <DashPanel
-        title={`Draf Jurnal Double-Entry (${journals.length})`}
-        subtitle="Debit & kredit divalidasi seimbang oleh sistem; hanya terkunci setelah kamu menyetujui."
+        title={<span className="inline-flex items-center gap-2"><IconReceipt className="h-5 w-5 text-sl-primary" />Jurnal pembukuan</span>}
+        subtitle="Periksa akun dan keseimbangan debit kredit sebelum mengunci jurnal."
       >
-        {journals.length === 0 ? (
-          <p className="font-sl-body text-sl-body text-sl-muted">
-            Belum ada draf jurnal. Upload CSV atau muat data demo lalu klik <strong>Jalankan Agen Pembukuan</strong>.
-          </p>
+        <fieldset disabled={Boolean(editingJournal)} className="min-w-0 space-y-3">
+          <DashListControls list={journalList} label="Cari jurnal" placeholder="Judul, ID, tanggal, atau akun" options={journalOptions} />
+          <DashListFooter list={journalList} />
+        </fieldset>
+        {editingJournal && <p className="text-sl-label text-sl-muted">Simpan atau batalkan perubahan sebelum berpindah halaman jurnal.</p>}
+        {journalList.total === 0 ? (
+          <DashListEmpty list={journalList}>Belum ada jurnal. Tambahkan transaksi atau cocokkan mutasi bank.</DashListEmpty>
         ) : (
           <div className="space-y-4">
-            {journals.map((j) => (
+            {journalList.visible.map((j) => (
               <article key={j.id} className="rounded-sl-lg border border-sl-border bg-sl-neutral/40 p-4 md:p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h3 className="font-sl-display text-sl-title font-bold text-sl-on-surface">{j.title}</h3>
+                    {j.reversal_of && <p className="text-[12px] text-sl-muted">Pembalikan jurnal #{j.reversal_of}</p>}
                     <p className="font-sl-number text-sl-label text-sl-muted mt-0.5 tabular-nums">
-                      Periode {j.period_label} · Total Debit {rupiah(j.total_debit)} · Total Kredit {rupiah(j.total_credit)}
+                      #{j.id} · {j.entry_date} · Debit {rupiah(j.total_debit)} · Kredit {rupiah(j.total_credit)}
                     </p>
                   </div>
                   <DashStatusBadge status={j.status} />
@@ -310,23 +214,26 @@ function Ledger({ bookkeeping, agentPaused, onChanged, onCreateContent }) {
 
                 {editingJournal?.id === j.id ? (
                   <form onSubmit={handleSaveJournalEdit} className="space-y-3">
-                    <input
+                    <label className="block">Judul jurnal<input required
                       value={editingJournal.title}
                       onChange={(e) => setEditingJournal({ ...editingJournal, title: e.target.value })}
                       className={dashInput}
-                    />
+                    /></label>
                     <div className="space-y-2">
                       {editingJournal.lines.map((line, idx) => (
                         <div key={line.id ?? idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                          <input
-                            value={line.account_name}
+                          <select
+                            value={line.account_id}
+                            aria-label="Akun jurnal"
                             onChange={(e) => {
                               const next = [...editingJournal.lines]
-                              next[idx] = { ...line, account_name: e.target.value }
+                              next[idx] = { ...line, account_id: Number(e.target.value) }
                               setEditingJournal({ ...editingJournal, lines: next })
                             }}
                             className={`${dashInput} sm:col-span-6`}
-                          />
+                          >
+                            {(state.accounts ?? []).filter((a) => (a.active && !['1201','1301','2101'].includes(a.code)) || a.id === line.account_id).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}{a.active ? '' : ' (nonaktif)'}</option>)}
+                          </select>
                           <input
                             type="number"
                             min="0"
@@ -354,17 +261,28 @@ function Ledger({ bookkeeping, agentPaused, onChanged, onCreateContent }) {
                         </div>
                       ))}
                     </div>
+                    <p role="status" className="text-sl-label text-sl-muted">Debit {rupiah(editDebit)} · Kredit {rupiah(editCredit)} · {editDebit === editAmount && editCredit === editAmount ? 'Seimbang' : 'Total harus sama dengan nominal transaksi ' + rupiah(editAmount)}</p>
                     <div className="flex flex-wrap gap-2">
-                      <button disabled={busy} className={dashBtnPrimary}>
+                      <button disabled={busy || !editDebit || editDebit !== editCredit || editDebit !== editAmount} className={dashBtnPrimary}>
                         Simpan Jurnal
                       </button>
-                      <button type="button" onClick={() => setEditingJournal(null)} className={dashBtnGhost}>
+                      <button type="button" onClick={cancelEdit} className={dashBtnGhost}>
                         Batal
                       </button>
                     </div>
                   </form>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <details className="rounded-sl-md border border-sl-border bg-sl-surface p-3">
+                    <summary className="cursor-pointer font-semibold text-sl-on-surface">Rincian akun debit dan kredit</summary>
+                    <p className="my-2 text-sl-label text-sl-muted">{j.total_debit === j.total_credit ? 'Debit dan kredit seimbang' : 'Debit dan kredit perlu diperiksa'}</p>
+                  <div className="space-y-2 sm:hidden">
+                    {(j.lines ?? []).map(line => <div key={line.id} className="rounded-sl-md border border-sl-border p-3 text-sl-label">
+                      <p className="font-semibold">{line.account_code} · {line.account_name}</p>
+                      {line.description && <p className="text-sl-muted">{line.description}</p>}
+                      <p className="mt-1">Debit {rupiah(line.debit)} · Kredit {rupiah(line.credit)}</p>
+                    </div>)}
+                  </div>
+                  <div className="hidden overflow-x-auto sm:block">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-sl-border text-sl-label text-sl-muted">
@@ -392,26 +310,23 @@ function Ledger({ bookkeeping, agentPaused, onChanged, onCreateContent }) {
                       </tbody>
                     </table>
                   </div>
+                  </details>
                 )}
 
                 {j.status === 'draft' && editingJournal?.id !== j.id && (
                   <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-sl-border">
-                    <HoldApproveButton
-                      label="Tahan Setujui & Kunci"
-                      disabled={busy}
-                      onApprove={() => handleApproveJournal(j)}
-                    />
-                    <button
+                    <button type="button" disabled={busy || Boolean(editingJournal)} className={dashBtnPrimary} onClick={() => setApproveTarget(j)}><IconTaskAlt className="h-4 w-4" />Setujui &amp; kunci</button>
+                    {!j.subledger && !j.reversal_of && !j.reconciliation_id && <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || Boolean(editingJournal)}
                       onClick={() => setEditingJournal({ ...j, lines: [...(j.lines ?? [])] })}
                       className={dashBtnGhost}
                     >
                       Ubah
-                    </button>
+                    </button>}
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || Boolean(editingJournal)}
                       onClick={() => setRejectTarget(j)}
                       className={dashBtnDanger}
                     >
@@ -419,111 +334,17 @@ function Ledger({ bookkeeping, agentPaused, onChanged, onCreateContent }) {
                     </button>
                   </div>
                 )}
+                {j.can_reverse && (reversal?.id === j.id ? <form onSubmit={handleReverse} className="space-y-3 rounded-sl-md border border-sl-border p-3">
+                  <p className="text-sl-label text-sl-muted">Pembalikan membuat draf jurnal lawan. Setelah disetujui, buat transaksi pengganti bila diperlukan.</p>
+                  <label className="block">Tanggal pembalikan (WIB)<input type="date" required className={dashInput} value={reversal.date} onChange={(e) => setReversal({ ...reversal, date: e.target.value })} /></label>
+                  <label className="block">Alasan<input required maxLength={300} className={dashInput} value={reversal.reason} onChange={(e) => setReversal({ ...reversal, reason: e.target.value })} /></label>
+                  <div className="flex gap-2"><button disabled={busy} className={dashBtnPrimary}>Buat draf pembalikan</button><button type="button" disabled={busy} onClick={() => setReversal(null)} className={dashBtnGhost}>Batal</button></div>
+                </form> : <button type="button" disabled={busy} onClick={() => setReversal({ id: j.id, reason: '', date: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()) })} className={dashBtnGhost}>Buat pembalikan</button>)}
               </article>
             ))}
           </div>
         )}
-      </DashPanel>
-
-      {/* Tabel Rekonsiliasi Mutasi vs Penjualan */}
-      <DashPanel
-        title="Hasil Pencocokan Transaksi"
-        action={
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setTab('mutations')}
-              className={`rounded-full px-3.5 py-1.5 font-sl-body text-sl-label font-semibold cursor-pointer ${
-                tab === 'mutations' ? 'bg-sl-primary text-sl-on-primary' : 'bg-sl-neutral text-sl-muted'
-              }`}
-            >
-              Mutasi Bank ({mutations.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('sales')}
-              className={`rounded-full px-3.5 py-1.5 font-sl-body text-sl-label font-semibold cursor-pointer ${
-                tab === 'sales' ? 'bg-sl-primary text-sl-on-primary' : 'bg-sl-neutral text-sl-muted'
-              }`}
-            >
-              Penjualan ({sales.length})
-            </button>
-          </div>
-        }
-      >
-        {tab === 'mutations' ? (
-          mutations.length === 0 ? (
-            <p className="font-sl-body text-sl-body text-sl-muted">Belum ada mutasi bank yang diunggah.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-sl-border text-sl-label text-sl-muted">
-                    <th className="py-2 pr-3">Tanggal</th>
-                    <th className="py-2 pr-3">Keterangan</th>
-                    <th className="py-2 pr-3">Ref</th>
-                    <th className="py-2 pr-3">Kategori</th>
-                    <th className="py-2 pr-3 text-right">Nominal</th>
-                    <th className="py-2 text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-sl-border/60 font-sl-body text-sl-body">
-                  {mutations.map((m) => (
-                    <tr key={m.id}>
-                      <td className="py-2.5 pr-3 font-sl-number text-sl-label text-sl-muted whitespace-nowrap">{m.tx_date}</td>
-                      <td className="py-2.5 pr-3">
-                        <p className="font-semibold text-sl-on-surface">{m.description}</p>
-                        {m.note && <p className="text-[12px] text-sl-muted">{m.note}</p>}
-                      </td>
-                      <td className="py-2.5 pr-3 font-sl-number text-sl-label text-sl-muted">{m.reference || '-'}</td>
-                      <td className="py-2.5 pr-3 text-sl-label text-sl-muted">{m.category || '-'}</td>
-                      <td className={`py-2.5 pr-3 text-right font-sl-number tabular-nums ${m.direction === 'out' ? 'text-sl-error' : 'text-sl-on-surface'}`}>
-                        {m.direction === 'out' ? '-' : ''}
-                        {rupiah(m.amount)}
-                      </td>
-                      <td className="py-2.5 text-right">
-                        <MatchBadge status={m.match_status} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        ) : sales.length === 0 ? (
-          <p className="font-sl-body text-sl-body text-sl-muted">Belum ada data penjualan yang diunggah.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-sl-border text-sl-label text-sl-muted">
-                  <th className="py-2 pr-3">Tanggal</th>
-                  <th className="py-2 pr-3">Produk</th>
-                  <th className="py-2 pr-3">Ref</th>
-                  <th className="py-2 pr-3 text-right">Qty</th>
-                  <th className="py-2 pr-3 text-right">Nominal</th>
-                  <th className="py-2 pr-3 text-right">Biaya</th>
-                  <th className="py-2 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-sl-border/60 font-sl-body text-sl-body">
-                {sales.map((sl) => (
-                  <tr key={sl.id}>
-                    <td className="py-2.5 pr-3 font-sl-number text-sl-label text-sl-muted whitespace-nowrap">{sl.tx_date}</td>
-                    <td className="py-2.5 pr-3 font-semibold text-sl-on-surface">{sl.item_name}</td>
-                    <td className="py-2.5 pr-3 font-sl-number text-sl-label text-sl-muted">{sl.reference || '-'}</td>
-                    <td className="py-2.5 pr-3 text-right font-sl-number tabular-nums">{sl.qty}</td>
-                    <td className="py-2.5 pr-3 text-right font-sl-number tabular-nums">{rupiah(sl.amount)}</td>
-                    <td className="py-2.5 pr-3 text-right font-sl-number text-sl-muted tabular-nums">{rupiah(sl.fee)}</td>
-                    <td className="py-2.5 text-right">
-                      <MatchBadge status={sl.match_status} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        {journalList.total > 8 && <fieldset disabled={Boolean(editingJournal)}><DashListFooter list={journalList} /></fieldset>}
       </DashPanel>
 
       {/* Rekomendasi Promosi dari Penjualan */}
@@ -553,6 +374,20 @@ function Ledger({ bookkeeping, agentPaused, onChanged, onCreateContent }) {
         </DashPanel>
       )}
 
+      <DashConfirm
+        open={discardEdit} title="Buang perubahan jurnal?" message="Perubahan yang belum disimpan akan hilang."
+        confirmLabel="Buang perubahan" danger onCancel={() => setDiscardEdit(false)}
+        onConfirm={() => { setDiscardEdit(false); setEditingJournal(null) }}
+      />
+      <DashConfirm
+        open={Boolean(approveTarget)}
+        title={`Kunci jurnal #${approveTarget?.id ?? ''}?`}
+        message="Jurnal terkunci akan masuk laporan dan tidak dapat diedit langsung."
+        confirmLabel="Setujui & kunci"
+        busy={busy}
+        onCancel={() => setApproveTarget(null)}
+        onConfirm={async () => { if (await handleApproveJournal(approveTarget)) setApproveTarget(null) }}
+      />
       <DashConfirm
         open={Boolean(rejectTarget)}
         title={`Tolak draf jurnal #${rejectTarget?.id ?? ''}?`}

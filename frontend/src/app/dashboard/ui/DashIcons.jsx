@@ -9,6 +9,10 @@ const svgProps = (className = 'w-5 h-5') => ({
   'aria-hidden': true,
 })
 
+export function IconSearch({ className }) {
+  return <svg {...svgProps(className)}><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg>
+}
+
 export function IconHome({ className }) {
   return (
     <svg {...svgProps(className)}>
