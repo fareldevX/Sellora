@@ -202,8 +202,7 @@ function Approvals({ business, posts = [], journals = [], onChanged }) {
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-          <DashListControls list={queue} label="Cari antrean" placeholder="Judul atau ID" filterLabel="Jenis" options={[[ 'journal', 'Jurnal' ], [ 'post', 'Konten' ]]} />
-          <DashListFooter list={queue} />
+          <DashListControls list={queue} label="Cari judul atau ID antrean" placeholder="Contoh: nasi jamblang atau 18" filterLabel="Filter jenis" options={[[ 'journal', 'Jurnal' ], [ 'post', 'Konten' ]]} surface variant="calendar" />
           {queue.total === 0 && <DashListEmpty list={queue} />}
           {queue.visible.filter(x => x.kind === 'journal').map(({ item: j }) => {
             const key = `journal-${j.id}`
@@ -279,7 +278,7 @@ function Approvals({ business, posts = [], journals = [], onChanged }) {
               </article>
             )
           })}
-          {queue.pages > 1 && <DashListFooter list={queue} />}
+          {queue.total > 0 && <DashListFooter list={queue} variant="calendar" noun="antrean" />}
         </div>
       )}
 
@@ -293,8 +292,7 @@ function Approvals({ business, posts = [], journals = [], onChanged }) {
           </div>
         ) : (
           <div className="grid gap-3">
-            <DashListControls list={history} label="Cari riwayat" placeholder="Judul atau ID" options={decisionOptions} />
-            <DashListFooter list={history} />
+            <DashListControls list={history} label="Cari judul atau ID riwayat" placeholder="Contoh: nasi jamblang atau 18" filterLabel="Filter status" options={decisionOptions} variant="calendar" />
             {history.total === 0 && <DashListEmpty list={history} />}
             {history.visible.filter(x => x.kind === 'journal').map(({ item: j }) => (
               <article key={`dj-${j.id}`} className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-sl-border bg-sl-surface px-3.5 py-3 transition-colors hover:border-sl-primary/25 hover:bg-sl-neutral/15">
@@ -316,7 +314,7 @@ function Approvals({ business, posts = [], journals = [], onChanged }) {
                 <div className="ml-auto flex flex-wrap items-center gap-2"><DashStatusBadge status={p.status} /><button type="button" onClick={() => openHistory('post', p)} className={`${dashBtnGhost} !min-h-9 !px-3 text-[12px]`}><IconClock className="h-4 w-4" />Riwayat</button></div>
               </article>
             ))}
-            {history.pages > 1 && <DashListFooter list={history} />}
+            {history.total > 0 && <DashListFooter list={history} variant="calendar" noun="keputusan" plain />}
           </div>
         )}
       </DashPanel>

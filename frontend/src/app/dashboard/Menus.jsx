@@ -83,6 +83,50 @@ function ImageWithFallback({ src, alt, className, fallback = null }) {
   );
 }
 
+function MenuCardIcon({ name, className = "h-4 w-4" }) {
+  const paths = {
+    food: <><path d="M5 3v6a3 3 0 0 0 6 0V3M8 3v18M19 3c-3 2-4 6-4 10h4M19 3v18" /></>,
+    edit: <><path d="m14 5 5 5M4 20l4.2-.8L19 8.4a2.1 2.1 0 0 0-3-3L5.2 16.2 4 20Z" /></>,
+    availability: <><rect x="3" y="7" width="18" height="10" rx="5" /><circle cx="15.5" cy="12" r="2.5" /></>,
+    delete: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7" /></>,
+  };
+  return <svg aria-hidden="true" viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
+}
+
+function MenuCatalogCard({ product, busy, onIdea, onEdit, onToggle, onDelete }) {
+  const fallback = <span className="grid h-full w-full place-items-center bg-gradient-to-br from-sl-dawn to-sl-neutral text-sl-primary"><MenuCardIcon name="food" className="h-8 w-8" /></span>;
+  const iconButton = "grid h-9 w-9 shrink-0 place-items-center rounded-full border border-sl-border text-sl-muted transition-colors hover:bg-sl-neutral hover:text-sl-on-surface focus-visible:outline-2 focus-visible:outline-sl-primary disabled:opacity-50";
+  return <li className="flex min-w-0 flex-col overflow-hidden rounded-sl-lg border border-sl-border bg-sl-surface shadow-[0_8px_24px_rgba(11,16,32,0.045)]">
+    <div className="flex min-w-0 items-start gap-3 p-3.5 sm:p-4">
+      <div className="h-20 w-20 shrink-0 overflow-hidden rounded-sl-md border border-sl-border">
+        <ImageWithFallback key={product.photo_url} src={product.photo_url} alt={`Foto ${product.name}`} className="h-full w-full object-cover" fallback={fallback} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <p className="font-sl-number text-[10px] font-semibold uppercase tracking-wider text-sl-muted">Menu #{product.id}</p>
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            {!product.photo_path && <span className="rounded-full bg-sl-neutral px-2.5 py-1 font-sl-body text-[11px] font-semibold text-sl-muted">Tanpa foto</span>}
+            <span className={`inline-flex items-center rounded-full px-2.5 py-1 font-sl-body text-[11px] font-semibold ${product.available ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>
+              {product.available ? 'Tersedia' : 'Habis'}
+            </span>
+          </div>
+        </div>
+        <h3 className="mt-2 break-words font-sl-display text-[17px] font-bold leading-snug text-sl-on-surface">{product.name}</h3>
+        <p className="mt-1 font-sl-number text-sl-label font-bold text-sl-primary">{rupiah(product.price)}</p>
+        <p className="mt-2 line-clamp-2 font-sl-body text-sl-label leading-relaxed text-sl-muted">{product.description || 'Belum ada deskripsi menu.'}</p>
+      </div>
+    </div>
+    <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-sl-border bg-sl-neutral/20 px-3.5 py-3 sm:px-4">
+      <button type="button" disabled={busy} onClick={onIdea} className={`${dashBtnPrimary} !min-h-9 !gap-1.5 !px-3 !py-1 text-[12px]`}><IconSparkle className="h-4 w-4" />Buat ide</button>
+      <button type="button" disabled={busy} onClick={onEdit} className={`${dashBtnGhost} !min-h-9 !gap-1.5 !px-3 !py-1 text-[12px]`}><MenuCardIcon name="edit" />Edit</button>
+      <div className="ml-auto flex items-center gap-1.5">
+        <button type="button" disabled={busy} onClick={onToggle} aria-label={product.available ? `Tandai ${product.name} habis` : `Tandai ${product.name} tersedia`} title={product.available ? 'Tandai habis' : 'Tandai tersedia'} className={iconButton}><MenuCardIcon name="availability" /></button>
+        <button type="button" disabled={busy} onClick={onDelete} aria-label={`Hapus ${product.name}`} title="Hapus menu" className={`${iconButton} hover:border-sl-error/40 hover:bg-sl-error/5 hover:text-sl-error`}><MenuCardIcon name="delete" /></button>
+      </div>
+    </div>
+  </li>;
+}
+
 function ContentSubNav({ current }) {
   const tabs = [
     { key: "calendar", href: "/dashboard/calendar", label: "Kalender Konten" },
@@ -1217,145 +1261,15 @@ function Menus({ business }) {
         ) : (
           <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 min-w-0">
             {pageProducts.map((product) => (
-              <li
+              <MenuCatalogCard
                 key={product.id}
-                className="group min-w-0 overflow-hidden rounded-[24px] border border-sl-border bg-sl-surface shadow-[0_12px_36px_rgba(11,16,32,0.055)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_42px_rgba(11,16,32,0.1)]"
-              >
-                <>
-                  <div className="relative h-32 overflow-hidden bg-gradient-to-br from-sl-dawn via-sl-neutral to-sl-primary/20">
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-sl-primary">
-                      <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-sl-primary/20 bg-sl-surface/80 shadow-sm">
-                        <svg
-                          aria-hidden="true"
-                          viewBox="0 0 24 24"
-                          className="h-5 w-5"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.7"
-                        >
-                          <rect x="3" y="4" width="18" height="16" rx="3" />
-                          <circle cx="8.5" cy="9" r="1.5" />
-                          <path d="m21 15-5-5L5 20" />
-                        </svg>
-                      </span>
-                      <span className="rounded-full border border-sl-primary/15 bg-sl-surface/80 px-3 py-0.5 font-sl-body text-[11px] font-semibold text-sl-on-surface">
-                        Foto belum tersedia
-                      </span>
-                    </div>
-                    {product.photo_url && (
-                      <ImageWithFallback
-                        key={product.photo_url}
-                        src={product.photo_url}
-                        alt={`Foto ${product.name}`}
-                        className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.035]"
-                      />
-                    )}
-                    <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between p-2.5">
-                      <span className="rounded-full border border-white/60 bg-sl-night/70 px-2.5 py-1 font-sl-number text-[11px] font-semibold text-white backdrop-blur-sm">
-                        MENU #{product.id}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full border border-white/60 px-2.5 py-1 font-sl-body text-[12px] font-bold shadow-sm backdrop-blur-sm ${product.available ? "bg-emerald-50/95 text-emerald-800" : "bg-rose-50/95 text-rose-800"}`}
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${product.available ? "bg-emerald-600" : "bg-rose-600"}`}
-                        />
-                        {product.available ? "Tersedia" : "Habis"}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-1 flex-col gap-3 p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-sl-body text-[11px] font-bold uppercase tracking-[0.13em] text-sl-muted">
-                          Menu katalog
-                        </p>
-                        <h3 className="mt-1 break-words font-sl-display text-[18px] font-bold leading-snug text-sl-on-surface">
-                          {product.name}
-                        </h3>
-                      </div>
-                      <div className="shrink-0 rounded-xl border border-sl-primary/15 bg-sl-dawn/35 px-3 py-2 text-right">
-                        <span className="block font-sl-body text-[10px] font-semibold uppercase tracking-wider text-sl-muted">
-                          Harga
-                        </span>
-                        <span className="font-sl-number text-sl-label font-bold tabular-nums text-sl-primary">
-                          {rupiah(product.price)}
-                        </span>
-                      </div>
-                    </div>
-                    <p className="min-h-[2.25rem] line-clamp-2 font-sl-body text-sl-label leading-relaxed text-sl-muted">
-                      {product.description ||
-                        "Belum ada deskripsi. Tambahkan detail agar pelanggan lebih mengenal menu ini."}
-                    </p>
-                    {!product.photo_path && (
-                      <div className="flex items-center gap-2 rounded-lg border border-dashed border-sl-primary/25 bg-sl-dawn/20 px-2.5 py-2">
-                        <span className="text-sl-primary">✦</span>
-                        <p className="font-sl-body text-[11px] leading-snug text-sl-muted">
-                          Tambahkan foto untuk visual poster.
-                        </p>
-                      </div>
-                    )}
-                    <div className="mt-auto space-y-2 border-t border-sl-border/70 pt-2.5">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => generateIdea(product)}
-                        className={`${dashBtnPrimary} w-full !justify-between rounded-xl !px-4`}
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <IconSparkle className="h-4 w-4" />
-                          Buat ide konten
-                        </span>
-                        <span aria-hidden="true">→</span>
-                      </button>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setEditing({ ...product })}
-                          className={`${dashBtnGhost} !min-h-9 !px-3 text-[12px]`}
-                        >
-                          <svg
-                            aria-hidden="true"
-                            viewBox="0 0 24 24"
-                            className="h-4 w-4"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                          >
-                            <path d="m14 5 5 5M4 20l4.2-.8L19 8.4a2.1 2.1 0 0 0-3-3L5.2 16.2 4 20Z" />
-                          </svg>
-                          Edit menu
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => toggleAvailable(product)}
-                          className={`${dashBtnSecondary} !min-h-9 !px-3 text-[12px]`}
-                        >
-                          <span
-                            className={`h-2 w-2 rounded-full ${product.available ? "bg-emerald-600" : "bg-rose-600"}`}
-                          />
-                          {product.available
-                            ? "Tandai habis"
-                            : "Tandai tersedia"}
-                        </button>
-                      </div>
-                      <div className="flex items-center justify-end gap-2 px-1">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setPendingDelete(product)}
-                          className="min-h-9 rounded-lg px-2 font-sl-body text-[12px] font-semibold text-sl-error hover:bg-sl-error/5"
-                        >
-                          Hapus menu
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </>
-              </li>
+                product={product}
+                busy={busy}
+                onIdea={() => generateIdea(product)}
+                onEdit={() => setEditing({ ...product })}
+                onToggle={() => toggleAvailable(product)}
+                onDelete={() => setPendingDelete(product)}
+              />
             ))}
           </ul>
         )}
