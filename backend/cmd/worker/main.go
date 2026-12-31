@@ -51,6 +51,9 @@ func runOnce(ctx context.Context, svc *service.Service) {
 	if err := svc.PruneSessions(); err != nil {
 		log.Printf("prune sesi gagal: %v", err)
 	}
+	if n := svc.RefreshExpiringTokens(ctx); n > 0 {
+		log.Printf("token instagram diperpanjang: %d akun", n)
+	}
 	results, err := svc.PublishDue(ctx, 10)
 	if err != nil {
 		log.Printf("publish gagal: %v", err)

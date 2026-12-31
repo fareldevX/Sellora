@@ -37,6 +37,7 @@ type Service struct {
 	Renderer  render.Renderer
 	Publisher social.Publisher
 	WA        wa.Notifier
+	IG        IGEndpoints // endpoint OAuth Instagram (default = Instagram Login resmi; di-override saat uji)
 	Logger    *log.Logger
 }
 

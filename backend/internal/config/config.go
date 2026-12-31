@@ -39,6 +39,9 @@ type Config struct {
 	RetryBaseSeconds   int
 	GraphVersion       string
 	PublicMediaBaseURL string
+	MetaAppID          string // app Meta untuk OAuth Instagram Login
+	MetaAppSecret      string
+	IGRedirectURI      string // kosong = PublicBaseURL + /api/v1/admin/social/instagram/callback
 
 	// Tahap 9: WhatsApp approval & quick-upload companion.
 	WAMode        string // mock | live
@@ -83,6 +86,9 @@ func Load() Config {
 		RetryBaseSeconds:   intEnv("PUBLISH_RETRY_BASE_SECONDS", 60),
 		GraphVersion:       env("META_GRAPH_VERSION", "v21.0"),
 		PublicMediaBaseURL: strings.TrimRight(env("PUBLIC_MEDIA_BASE_URL", ""), "/"),
+		MetaAppID:          env("META_APP_ID", ""),
+		MetaAppSecret:      env("META_APP_SECRET", ""),
+		IGRedirectURI:      strings.TrimRight(env("IG_OAUTH_REDIRECT_URI", ""), "/"),
 
 		WAMode:        strings.ToLower(env("WA_MODE", "mock")),
 		WALatencyMS:   intEnv("WA_MOCK_LATENCY_MS", 80),
@@ -132,6 +138,15 @@ func (c Config) EffectivePublicMediaBaseURL() string {
 // IsMediaHTTPS mengecek apakah URL media publik memakai skema HTTPS.
 func (c Config) IsMediaHTTPS() bool {
 	return strings.HasPrefix(strings.ToLower(c.EffectivePublicMediaBaseURL()), "https://")
+}
+
+// EffectiveIGRedirectURI = redirect URI OAuth Instagram; harus berasal dari
+// PUBLIC_BASE_URL yang bisa diakses publik (domain HTTPS tetap di produksi).
+func (c Config) EffectiveIGRedirectURI() string {
+	if v := strings.TrimRight(strings.TrimSpace(c.IGRedirectURI), "/"); v != "" {
+		return v
+	}
+	return strings.TrimRight(strings.TrimSpace(c.PublicBaseURL), "/") + "/api/v1/admin/social/instagram/callback"
 }
 
 func env(key, fallback string) string {

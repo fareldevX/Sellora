@@ -35,7 +35,7 @@ Sellora dipakai oleh tiga pihak:
 - **Katalog menu** (`/dashboard/menus`): tambah/ubah/hapus menu (nama, harga, deskripsi, foto, status tersedia/habis), impor dari CSV, foto menu dari layar (OCR mock), tombol "Generate Ide dari Menu Ini".
 - **Kalender konten** (`/dashboard/calendar`): lihat 7 hari, filter status, edit hook/caption/jam, regenerate 1 slot, setujui/tolak, atur jadwal (tanggal + jam), publish sekarang untuk uji coba, retry kalau gagal.
 - **Studio poster** (`/dashboard/posters`): pilih menu, tulis headline/sub-headline/badge, pilih template (Minimal Clean 1:1, Bold Promo 4:5, Warm Culinary 4:5), render PNG, unduh atau simpan ke jadwal. Bisa render ulang poster post yang sudah ada.
-- **Akun medsos** (`/dashboard/accounts`): hubungkan IG/FB, lihat status koneksi + status token, riwayat 20 publish terakhir.
+- **Akun medsos** (`/dashboard/accounts`): tombol **Hubungkan ke Instagram** (OAuth 1-klik, tanpa isi token manual), status koneksi + sisa masa aktif token, opsi lanjutan Facebook Page, riwayat 20 publish terakhir.
 - **Pengaturan & WhatsApp** (`/dashboard/settings`): tautkan nomor WA lewat OTP, kirim ringkasan konten siap tinjau ke WA, lalu balas `1` setuju / `2` regenerate / `3` tunda. Foto + teks yang dikirim ke bot WA masuk jadi menu baru berstatus `need_review`.
 - **Persetujuan** (`/dashboard/approvals`): daftar konten yang menunggu disetujui.
 - **Transaksi & Jurnal** (`/dashboard/ledger`) dan **Laporan** (`/dashboard/reports`): halaman pembukuan dari UI revamp. Backend `/admin/bookkeeping/*` belum lengkap (lihat `docs/konflik-ui-revamp.md`), jadi sebagian data masih kosong.
@@ -179,7 +179,7 @@ Dashboard UMKM (role `UMKM_OWNER`, token disimpan di `localStorage`):
 - `/dashboard/menus` — CRUD menu: nama, harga, deskripsi, foto asli, status tersedia/habis, tombol "Generate Ide dari Menu Ini"
 - `/dashboard/calendar` — kalender 7 hari + filter status (termasuk `publishing`), edit hook/caption/jam, regenerate 1 slot, aksi approve/schedule, tombol **Publish Now (Mock/Test)** dan **Retry** untuk post `failed`, info percobaan (`percobaan 1/3 · coba lagi … · id mock-…`)
 - `/dashboard/posters` — studio poster (uji cepat): pilih menu → edit headline/sub-headline/badge → pilih template (Minimal Clean 1:1, Bold Promo 4:5, Warm Culinary 4:5) → Render Poster → unduh PNG atau simpan ke jadwal; plus editor render ulang untuk post yang sudah ada
-- `/dashboard/accounts` — akun IG/FB + status koneksi (`connected`/`expired`/`disconnected`), status token (`tersimpan`/`kosong`), riwayat 20 publish terakhir (percobaan, kode respons, error, id eksternal), mode publish aktif (`mock`/`meta`)
+- `/dashboard/accounts` — kartu **Hubungkan Akun Instagram** (tombol OAuth 1-klik; status `Terhubung` + sisa hari token, tombol Hubungkan Ulang / Putuskan Koneksi; badge peringatan + Login Ulang saat `expired`/`needs_reauth`), accordion **Opsi Lanjutan / Facebook Page**, riwayat 20 publish terakhir (percobaan, kode respons, error, id eksternal), mode publish aktif (`mock`/`meta`). Token IG di-refresh otomatis oleh worker bila sisa < 7 hari.
 
 Panel Super Admin (role `SUPER_ADMIN`, semua route `/admin/*` dan API `/api/v1/super/*` menolak role lain dengan 403). `/admin/umkm` pakai drawer tinjau (profil, alamat, kontak, logo, contoh menu + foto) berisi tombol Setujui / Tolak (alasan wajib) / Suspend-Aktifkan:
 
@@ -248,6 +248,9 @@ Admin UMKM (role `UMKM_OWNER`, header `Authorization: Bearer <token>`):
 - `POST /api/v1/admin/posts/:id/retry` — post `failed` → `scheduled` (percobaan di-reset 0, worker ambil di tick berikut)
 - `GET /api/v1/admin/posts/:id/publish-logs`, `GET /api/v1/admin/publish-logs?limit=` — riwayat `social_publish_logs` (tanpa token)
 - `GET|POST /api/v1/admin/social-accounts`, `DELETE /api/v1/admin/social-accounts/:id`
+- `GET /api/v1/admin/social/instagram/connect` — URL otorisasi Instagram (state acak 10 menit, sekali pakai, terikat `business_id`)
+- `GET /api/v1/admin/social/instagram/callback` — publik (dipanggil redirect Instagram): validasi state → code→token 60 hari → simpan terenkripsi → redirect `/dashboard/accounts?ig=connected` (atau `?ig=error&msg=...`)
+- OAuth butuh `META_APP_ID`, `META_APP_SECRET`, dan redirect URI `<PUBLIC_BASE_URL>/api/v1/admin/social/instagram/callback` (opsional override `IG_OAUTH_REDIRECT_URI`) terdaftar di app Meta (produk *Instagram API with Instagram Login*). Callback wajib bisa diakses publik (HTTPS), misal lewat tunnel saat lokal.
 - `POST /api/v1/admin/uploads` — multipart `file`
 - `GET /umkm/:slug` (di luar `/api/v1`, port API) — HTML Open Graph + redirect ke halaman SPA
 - `POST /api/v1/admin/profile/resubmit` — ajukan ulang verifikasi setelah ditolak

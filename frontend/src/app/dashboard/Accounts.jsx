@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../lib/api.js'
 import { toast } from '../../lib/toast.js'
 import { Link } from '../router.jsx'
+import { Confirm } from './shared.jsx'
 import { DashNote, DashPanel, dashBtnDanger, dashBtnPrimary, dashInput } from './ui/DashPrimitives.jsx'
 
 const MODE_LABEL = {
@@ -16,6 +17,13 @@ const MODE_BADGE = {
   mock: 'bg-sl-neutral text-sl-muted border-sl-border',
 }
 
+function daysLeft(iso) {
+  if (!iso) return null
+  const t = new Date(iso).getTime()
+  if (Number.isNaN(t)) return null
+  return Math.ceil((t - Date.now()) / 86400000)
+}
+
 function Accounts() {
   const [accounts, setAccounts] = useState([])
   const [logs, setLogs] = useState([])
@@ -23,8 +31,19 @@ function Accounts() {
   const [mediaBaseURL, setMediaBaseURL] = useState('')
   const [mediaHTTPSOk, setMediaHTTPSOk] = useState(true)
   const [graphVersion, setGraphVersion] = useState('v21.0')
-  const [note, setNote] = useState('')
+  const [igConfigured, setIgConfigured] = useState(true)
+  const [note, setNote] = useState(() => {
+    // Hasil redirect OAuth Instagram: ?ig=connected&username=... / ?ig=error&msg=...
+    const p = new URLSearchParams(window.location.search)
+    if (p.get('ig') === 'connected') {
+      return `Instagram berhasil terhubung${p.get('username') ? ` (@${p.get('username')})` : ''}`
+    }
+    if (p.get('ig') === 'error') return `Gagal menghubungkan Instagram: ${p.get('msg') || 'coba lagi'}`
+    return ''
+  })
   const [busy, setBusy] = useState(false)
+  const [confirmDisconnect, setConfirmDisconnect] = useState(null)
+  const [showFacebook, setShowFacebook] = useState(false)
 
   const load = useCallback(async () => {
     const [acctRes, logRes] = await Promise.all([
@@ -40,6 +59,7 @@ function Accounts() {
     setMediaBaseURL(acctRes.public_media_base_url ?? '')
     setMediaHTTPSOk(Boolean(acctRes.media_https_ok))
     setGraphVersion(acctRes.meta_graph_version ?? 'v21.0')
+    setIgConfigured(acctRes.ig_oauth_configured !== false)
     setLogs(logRes ?? [])
   }
 
@@ -48,6 +68,21 @@ function Accounts() {
     load()
       .then((res) => alive && applyData(res))
       .catch((err) => alive && setNote(err.message))
+    // Toast + bersihkan query hasil redirect OAuth (note awal sudah dihitung di useState).
+    const params = new URLSearchParams(window.location.search)
+    const ig = params.get('ig')
+    if (ig === 'connected') {
+      toast(`Instagram berhasil terhubung${params.get('username') ? ` (@${params.get('username')})` : ''}`, 'success')
+    } else if (ig === 'error') {
+      toast(`Gagal menghubungkan Instagram: ${params.get('msg') || 'coba lagi'}`, 'error')
+    }
+    if (ig) {
+      params.delete('ig')
+      params.delete('msg')
+      params.delete('username')
+      const qs = params.toString()
+      window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`)
+    }
     return () => {
       alive = false
     }
@@ -70,15 +105,31 @@ function Accounts() {
     }
   }
 
-  const addAccount = (event) => {
+  // Mulai OAuth: minta URL otorisasi ber-state lalu alihkan browser ke Instagram.
+  const connectInstagram = async () => {
+    setBusy(true)
+    setNote('')
+    try {
+      const res = await api('/api/v1/admin/social/instagram/connect')
+      if (!res?.url) throw new Error('URL otorisasi Instagram tidak tersedia')
+      window.location.href = res.url
+    } catch (err) {
+      const msg = `Gagal memulai login Instagram: ${err.message}`
+      setNote(msg)
+      toast(msg, 'error')
+      setBusy(false)
+    }
+  }
+
+  const addFacebook = (event) => {
     event.preventDefault()
     const formEl = event.currentTarget
     const form = new FormData(formEl)
-    run('Simpan akun', async () => {
+    run('Simpan akun Facebook', async () => {
       await api('/api/v1/admin/social-accounts', {
         method: 'POST',
         body: JSON.stringify({
-          platform: form.get('platform'),
+          platform: 'facebook',
           account_handle: form.get('account_handle'),
           external_account_id: form.get('external_account_id'),
           access_token: form.get('access_token'),
@@ -92,7 +143,11 @@ function Accounts() {
   const remove = (account) =>
     run(`Cabut akun ${account.platform}`, () => api(`/api/v1/admin/social-accounts/${account.id}`, { method: 'DELETE' }))
 
-  const expiredAccounts = accounts.filter((a) => a.status === 'expired' || a.status === 'needs_reauth')
+  const igAccount = accounts.find((a) => a.platform === 'instagram')
+  const fbAccounts = accounts.filter((a) => a.platform === 'facebook')
+  const igConnected = igAccount?.status === 'connected'
+  const igBroken = igAccount && ['expired', 'needs_reauth', 'disconnected'].includes(igAccount.status)
+  const igDays = daysLeft(igAccount?.token_expires_at)
   const modeText = MODE_LABEL[publishMode] ?? publishMode.toUpperCase()
 
   return (
@@ -126,78 +181,141 @@ function Accounts() {
         </div>
       )}
 
-      {expiredAccounts.length > 0 && (
-        <div role="alert" className="rounded-sl-md border border-sl-error/40 bg-sl-error/10 px-4 py-3 font-sl-body text-sl-label text-sl-error">
-          <strong>Token Kedaluwarsa / Perlu Otorisasi Ulang:</strong> Akun{' '}
-          {expiredAccounts.map((a) => `${a.platform} (${a.account_handle || a.external_account_id || '-'})`).join(', ')}{' '}
-          berstatus <code>EXPIRED</code>. Perbarui access token di form bawah agar auto-post kembali berjalan.
-        </div>
-      )}
-
-      <DashNote text={note} tone={note.includes('gagal') ? 'error' : 'info'} />
+      <DashNote text={note} tone={note.toLowerCase().includes('gagal') ? 'error' : 'info'} />
 
       <DashPanel
-        title="Akun Media Sosial"
-        subtitle={`Mode aktif: ${modeText} · Token dienkripsi AES-256-GCM dan tidak pernah ditampilkan kembali`}
+        title="Hubungkan Akun Instagram"
+        subtitle={`Auto-post ke Instagram · mode ${modeText} · token disimpan terenkripsi dan tidak pernah ditampilkan`}
       >
-        {accounts.length === 0 ? (
-          <p className="font-sl-body text-sl-body text-sl-muted">Belum ada akun media sosial terhubung.</p>
-        ) : (
-          <ul className="space-y-2.5">
-            {accounts.map((account) => {
-              const isExpired = account.status === 'expired' || account.status === 'needs_reauth'
-              return (
-                <li
-                  key={account.id}
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-sl-md border p-3.5 ${isExpired ? 'border-sl-error/35 bg-sl-error/5' : 'border-sl-border bg-sl-neutral/50'}`}
-                >
-                  <div>
-                    <p className="font-sl-display text-sl-body font-bold text-sl-on-surface capitalize">
-                      {account.platform} · {account.account_handle || account.account_name || '-'}
-                    </p>
-                    <p className="font-sl-body text-sl-label text-sl-muted">
-                      Status <span className={`font-semibold ${isExpired ? 'text-sl-error' : 'text-sl-on-surface'}`}>{account.status}</span> · token {account.token_status || 'kosong'} · ID {account.external_account_id || account.external_id || '-'}
-                      {account.token_expires_at ? ` · kedaluwarsa ${account.token_expires_at}` : ''}
-                    </p>
-                  </div>
-                  <button disabled={busy} onClick={() => remove(account)} className={dashBtnDanger}>
-                    Cabut
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+        {!igConnected && !igBroken && (
+          <div className="flex flex-col gap-3">
+            <p className="font-sl-body text-sl-body text-sl-on-surface">
+              Login dengan akun Instagram Business/Creator Anda untuk mengaktifkan auto-post.
+            </p>
+            <p className="font-sl-body text-sl-label text-sl-muted">
+              Tidak perlu menyalin token atau ID — cukup setujui izin di halaman Instagram, lalu Anda kembali ke halaman ini otomatis.
+            </p>
+            {!igConfigured && (
+              <p className="font-sl-body text-sl-label text-sl-error">
+                Server belum diatur: isi <code>META_APP_ID</code> dan <code>META_APP_SECRET</code> di <code>backend/.env</code>.
+              </p>
+            )}
+            <div>
+              <button type="button" disabled={busy || !igConfigured} onClick={connectInstagram} className={dashBtnPrimary}>
+                Hubungkan ke Instagram
+              </button>
+            </div>
+          </div>
         )}
-        <p className="font-sl-body text-sl-label text-sl-muted">
+
+        {igConnected && (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-sl-md border border-sl-success/35 bg-sl-success/5 p-3.5">
+              <div>
+                <p className="font-sl-display text-sl-body font-bold text-sl-on-surface">
+                  {igAccount.account_handle || `@${igAccount.external_account_id || 'instagram'}`}
+                </p>
+                <p className="font-sl-body text-sl-label text-sl-muted">
+                  {igDays != null
+                    ? `Token aktif · sisa ${igDays} hari (sampai ${igAccount.token_expires_at})`
+                    : 'Token aktif · masa berlaku tidak diketahui'}
+                </p>
+              </div>
+              <span className="inline-flex items-center rounded-full border border-sl-success/30 bg-sl-success/15 px-3 py-1 font-sl-body text-[12px] font-bold text-sl-success">
+                Terhubung
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={connectInstagram} className={dashBtnPrimary}>
+                Hubungkan Ulang
+              </button>
+              <button type="button" disabled={busy} onClick={() => setConfirmDisconnect(igAccount)} className={dashBtnDanger}>
+                Putuskan Koneksi
+              </button>
+            </div>
+          </div>
+        )}
+
+        {igBroken && (
+          <div className="flex flex-col gap-3">
+            <div role="alert" className="rounded-sl-md border border-sl-error/40 bg-sl-error/10 px-4 py-3 font-sl-body text-sl-label text-sl-error">
+              <strong>Token Instagram perlu diperbarui:</strong> akun{' '}
+              {igAccount.account_handle || igAccount.external_account_id || '-'} berstatus <code>{igAccount.status}</code>.
+              Login ulang agar auto-post kembali berjalan.
+            </div>
+            <div>
+              <button type="button" disabled={busy || !igConfigured} onClick={connectInstagram} className={dashBtnPrimary}>
+                Login Ulang Instagram
+              </button>
+            </div>
+          </div>
+        )}
+
+        <p className="mt-3 font-sl-body text-sl-label text-sl-muted">
           {publishMode === 'live'
-            ? 'Mode LIVE aktif: publikasi akan dikirim langsung ke Meta Graph API.'
+            ? 'Mode LIVE aktif: publikasi akan dikirim langsung ke Instagram lewat graph.instagram.com.'
             : publishMode === 'dry_run'
-              ? 'Mode DRY_RUN aktif: payload & URL media divalidasi lalu dicatat sebagai simulasi di log tanpa mengirim ke Meta.'
-              : 'Mode MOCK aktif: publikasi disimulasikan secara lokal tanpa memanggil API eksternal.'}
+              ? 'Mode DRY_RUN aktif: payload & URL media divalidasi lalu dicatat sebagai simulasi di log tanpa mengirim ke Instagram.'
+              : 'Mode MOCK aktif: publikasi disimulasikan secara lokal tanpa memanggil API Instagram.'}
         </p>
       </DashPanel>
 
-      <DashPanel title="Tambah / Perbarui Akun Medsos" subtitle="Access token dienkripsi sebelum disimpan ke database.">
-        <form onSubmit={addAccount} autoComplete="off" className="grid gap-3 sm:grid-cols-2">
-          <select name="platform" className={dashInput} defaultValue="instagram" aria-label="Platform">
-            <option value="instagram">instagram</option>
-            <option value="facebook">facebook</option>
-          </select>
-          <input name="account_handle" required autoComplete="off" placeholder="@usaha atau nama Page" className={dashInput} />
-          <input name="external_account_id" autoComplete="off" placeholder="IG User ID / FB Page ID" className={dashInput} />
-          <input name="access_token" type="password" autoComplete="new-password" placeholder="Access token Meta (opsional di mock/dry_run)" className={dashInput} />
-          <label className="sm:col-span-2 block">
-            <span className="mb-1 block font-sl-body text-[12px] font-semibold text-sl-muted">
-              Kedaluwarsa token (opsional, tanggal atau RFC3339)
-            </span>
-            <input name="token_expires_at" type="date" className={dashInput} />
-          </label>
-          <div className="sm:col-span-2">
-            <button disabled={busy} className={dashBtnPrimary}>
-              Simpan akun
-            </button>
+      <DashPanel title="Opsi Lanjutan / Facebook Page" subtitle="Hanya untuk pengelola Facebook Page yang memakai token manual.">
+        <button
+          type="button"
+          onClick={() => setShowFacebook((v) => !v)}
+          className="font-sl-body text-sl-label font-semibold text-sl-muted hover:text-sl-on-surface"
+          aria-expanded={showFacebook}
+        >
+          {showFacebook ? 'Sembunyikan' : 'Tampilkan'} pengaturan Facebook Page {fbAccounts.length > 0 ? `(${fbAccounts.length} terhubung)` : ''}
+        </button>
+
+        {showFacebook && (
+          <div className="mt-3 flex flex-col gap-4">
+            {fbAccounts.length > 0 && (
+              <ul className="space-y-2.5">
+                {fbAccounts.map((account) => {
+                  const isExpired = account.status === 'expired' || account.status === 'needs_reauth'
+                  return (
+                    <li
+                      key={account.id}
+                      className={`flex flex-wrap items-center justify-between gap-3 rounded-sl-md border p-3.5 ${isExpired ? 'border-sl-error/35 bg-sl-error/5' : 'border-sl-border bg-sl-neutral/50'}`}
+                    >
+                      <div>
+                        <p className="font-sl-display text-sl-body font-bold text-sl-on-surface">
+                          {account.account_handle || account.account_name || '-'}
+                        </p>
+                        <p className="font-sl-body text-sl-label text-sl-muted">
+                          Status <span className={`font-semibold ${isExpired ? 'text-sl-error' : 'text-sl-on-surface'}`}>{account.status}</span> · token {account.token_status || 'kosong'}
+                          {account.token_expires_at ? ` · kedaluwarsa ${account.token_expires_at}` : ''}
+                        </p>
+                      </div>
+                      <button type="button" disabled={busy} onClick={() => remove(account)} className={dashBtnDanger}>
+                        Cabut
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+            <form onSubmit={addFacebook} autoComplete="off" className="grid gap-3 sm:grid-cols-2">
+              <input name="account_handle" required autoComplete="off" placeholder="Nama Facebook Page" className={dashInput} />
+              <input name="external_account_id" autoComplete="off" placeholder="FB Page ID" className={dashInput} />
+              <input name="access_token" type="password" autoComplete="new-password" placeholder="Page access token" className={dashInput} />
+              <label className="block">
+                <span className="mb-1 block font-sl-body text-[12px] font-semibold text-sl-muted">
+                  Kedaluwarsa token (opsional)
+                </span>
+                <input name="token_expires_at" type="date" className={dashInput} />
+              </label>
+              <div className="sm:col-span-2">
+                <button type="submit" disabled={busy} className={dashBtnPrimary}>
+                  Simpan akun Facebook
+                </button>
+              </div>
+            </form>
           </div>
-        </form>
+        )}
       </DashPanel>
 
       <DashPanel title="Riwayat Publish Terakhir" subtitle="20 percobaan publikasi terbaru beserta mode dan external_post_id.">
@@ -231,6 +349,25 @@ function Accounts() {
           </ul>
         )}
       </DashPanel>
+
+      <Confirm
+        open={Boolean(confirmDisconnect)}
+        title="Putuskan koneksi Instagram?"
+        message={
+          confirmDisconnect
+            ? `Akun ${confirmDisconnect.account_handle || confirmDisconnect.external_account_id || 'Instagram'} akan dilepas dari toko ini. Auto-post ke Instagram berhenti sampai Anda menghubungkan ulang.`
+            : ''
+        }
+        confirmLabel="Putuskan"
+        danger
+        busy={busy}
+        onConfirm={() => {
+          const target = confirmDisconnect
+          setConfirmDisconnect(null)
+          if (target) remove(target)
+        }}
+        onCancel={() => setConfirmDisconnect(null)}
+      />
     </div>
   )
 }

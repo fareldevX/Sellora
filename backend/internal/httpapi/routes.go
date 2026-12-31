@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -249,6 +250,33 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 	mountAdmin(api.Group("/admin", requireOwner(svc)), svc, cfg)
 	mountSuper(api.Group("/super", requireSuperAdmin(svc)), svc)
 
+	// --- OAuth Instagram: callback publik (dipanggil browser oleh redirect
+	// Instagram, tanpa header Authorization). requireOwner meloloskan path ini
+	// (lihat bypass di requireOwner); pengaman = state acak 10 menit yang
+	// terikat business_id dan sekali pakai.
+	api.Get("/admin/social/instagram/callback", func(c *fiber.Ctx) error {
+		accountsURL := shareBase + "/dashboard/accounts"
+		state := c.Query("state")
+		code := c.Query("code")
+		errParam := c.Query("error")
+		if errParam == "" {
+			errParam = c.Query("error_description")
+		}
+		if errParam != "" && code == "" {
+			return c.Redirect(accountsURL+"?ig=error&msg="+url.QueryEscape("Otorisasi Instagram dibatalkan"), fiber.StatusFound)
+		}
+		acct, err := svc.IGConnectCallback(c.Context(), state, code, "")
+		if err != nil {
+			msg := "Gagal menghubungkan Instagram"
+			if errors.Is(err, service.ErrInvalid) {
+				msg = err.Error()
+			}
+			return c.Redirect(accountsURL+"?ig=error&msg="+url.QueryEscape(msg), fiber.StatusFound)
+		}
+		handle := strings.TrimPrefix(acct.AccountHandle, "@")
+		return c.Redirect(accountsURL+"?ig=connected&username="+url.QueryEscape(handle), fiber.StatusFound)
+	})
+
 	// --- WhatsApp webhook (Tahap 9): approval 1/2/3 + quick-upload media ---
 	// Payload: {from, message, message_id?, media_url?, media_base64?, media_mime?}
 	// provider_message_id (message_id) idempoten: kiriman ulang tidak diproses dua kali.
@@ -281,8 +309,15 @@ func NewApp(cfg config.Config, svc *service.Service) *fiber.App {
 
 // requireOwner memproteksi route /api/v1/admin/*: hanya UMKM_OWNER.
 // Token Super Admin ditolak 403 karena tidak punya business_id.
+// igCallbackPath adalah jalur redirect OAuth Instagram yang dipanggil browser
+// tanpa header Authorization; keamanannya dari state acak sekali pakai.
+const igCallbackPath = "/api/v1/admin/social/instagram/callback"
+
 func requireOwner(svc *service.Service) fiber.Handler {
 	return func(c *fiber.Ctx) error {
+		if c.Method() == fiber.MethodGet && c.Path() == igCallbackPath {
+			return c.Next()
+		}
 		session, err := svc.SessionByToken(bearerToken(c.Get("Authorization")))
 		if err != nil {
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{

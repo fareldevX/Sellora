@@ -134,6 +134,12 @@ func (s *Service) publishClaimed(ctx context.Context, postID int64, actor string
 	if aerr != nil && !errors.Is(aerr, ErrNotFound) {
 		return s.failPublish(post, actor, manual, key, 500, aerr.Error(), "akun medsos", true)
 	}
+	// Akun harus berstatus connected; token kosong/kedaluwarsa dibiarkan lolos
+	// ke adapter (mode mock tak butuh token) tapi akun putus ditolak di sini.
+	if acct.ID != 0 && acct.Status != "connected" && s.Cfg.PublishMode == "live" {
+		return s.failPublish(post, actor, manual, key, 401,
+			"Akun "+post.Platform+" belum terhubung atau perlu ditautkan ulang (buka Kelola Akun)", "akun medsos", true)
+	}
 	imageRel := post.PosterPath
 	if imageRel == "" && post.ProductID != nil {
 		if product, err := s.GetProduct(*post.ProductID); err == nil {

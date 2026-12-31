@@ -398,7 +398,17 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 			"public_media_base_url": cfg.EffectivePublicMediaBaseURL(),
 			"media_https_ok":        cfg.IsMediaHTTPS(),
 			"meta_graph_version":    cfg.GraphVersion,
+			"ig_oauth_configured":   svc.IGConfigured(),
 		}})
+	})
+
+	// --- OAuth Instagram (Instagram Login): URL otorisasi 1-klik ---
+	g.Get("/social/instagram/connect", func(c *fiber.Ctx) error {
+		u, err := svc.IGConnectURL(businessID(c), actor(c))
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": fiber.Map{"url": u, "configured": true}})
 	})
 
 	g.Post("/social-accounts", func(c *fiber.Ctx) error {

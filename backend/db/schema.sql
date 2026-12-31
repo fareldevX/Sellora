@@ -63,6 +63,15 @@ CREATE TABLE IF NOT EXISTS social_accounts (
   UNIQUE (business_id, platform)
 );
 
+-- State anti-CSRF OAuth Instagram (sekali pakai, TTL 10 menit).
+CREATE TABLE IF NOT EXISTS oauth_states (
+  state       TEXT PRIMARY KEY,
+  business_id INTEGER NOT NULL,
+  user_id     TEXT NOT NULL DEFAULT '',
+  expires_at  TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
 -- Log setiap percobaan kirim ke medsos (attempt_no, kode respons, error, id eksternal).
 CREATE TABLE IF NOT EXISTS social_publish_logs (
   id                    INTEGER PRIMARY KEY AUTOINCREMENT,

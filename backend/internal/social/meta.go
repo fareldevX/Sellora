@@ -45,9 +45,15 @@ func (m *MetaGraphPublisherAdapter) version() string {
 	return "v21.0"
 }
 
-func (m *MetaGraphPublisherAdapter) base() string {
+// baseFor memilih host Graph sesuai platform: akun yang ditautkan lewat
+// "Instagram Login" memakai graph.instagram.com, Facebook Page tetap
+// graph.facebook.com. BaseURL (uji) selalu menang.
+func (m *MetaGraphPublisherAdapter) baseFor(platform string) string {
 	if b := strings.TrimSpace(m.BaseURL); b != "" {
 		return strings.TrimRight(b, "/")
+	}
+	if platform == "instagram" {
+		return "https://graph.instagram.com"
 	}
 	return "https://graph.facebook.com"
 }
@@ -150,7 +156,8 @@ func (m *MetaGraphPublisherAdapter) Publish(ctx context.Context, req PublishRequ
 }
 
 func (m *MetaGraphPublisherAdapter) publishInstagram(ctx context.Context, req PublishRequest, summary string) (Result, error) {
-	container, code, err := m.post(ctx, "/"+req.ExternalID+"/media", url.Values{
+	base := m.baseFor("instagram")
+	container, code, err := m.post(ctx, base, "/"+req.ExternalID+"/media", url.Values{
 		"image_url":    {req.ImageURL},
 		"caption":      {req.Caption},
 		"access_token": {req.AccessToken},
@@ -163,7 +170,7 @@ func (m *MetaGraphPublisherAdapter) publishInstagram(ctx context.Context, req Pu
 		return Result{ResponseCode: 502, Summary: summary}, newErr(502, "Meta Graph IG /media tidak mengembalikan creation_id")
 	}
 
-	if err := m.waitForIGContainer(ctx, creationID, req.AccessToken); err != nil {
+	if err := m.waitForIGContainer(ctx, base, creationID, req.AccessToken); err != nil {
 		code := 502
 		var se *Error
 		if errors.As(err, &se) && se.Code != 0 {
@@ -172,7 +179,7 @@ func (m *MetaGraphPublisherAdapter) publishInstagram(ctx context.Context, req Pu
 		return Result{ResponseCode: code, Summary: summary + " container=" + creationID}, err
 	}
 
-	pub, code, err := m.post(ctx, "/"+req.ExternalID+"/media_publish", url.Values{
+	pub, code, err := m.post(ctx, base, "/"+req.ExternalID+"/media_publish", url.Values{
 		"creation_id":  {creationID},
 		"access_token": {req.AccessToken},
 	})
@@ -187,9 +194,9 @@ func (m *MetaGraphPublisherAdapter) publishInstagram(ctx context.Context, req Pu
 }
 
 // waitForIGContainer memeriksa status container IG bila masih IN_PROGRESS.
-func (m *MetaGraphPublisherAdapter) waitForIGContainer(ctx context.Context, creationID, accessToken string) error {
+func (m *MetaGraphPublisherAdapter) waitForIGContainer(ctx context.Context, base, creationID, accessToken string) error {
 	for attempt := 0; attempt < m.pollMaxAttempts(); attempt++ {
-		res, code, err := m.get(ctx, "/"+creationID, url.Values{
+		res, code, err := m.get(ctx, base, "/"+creationID, url.Values{
 			"fields":       {"status_code,status"},
 			"access_token": {accessToken},
 		})
@@ -236,7 +243,7 @@ func (m *MetaGraphPublisherAdapter) publishFacebook(ctx context.Context, req Pub
 		path = "/" + req.ExternalID + "/photos"
 		form.Set("url", req.ImageURL)
 	}
-	res, code, err := m.post(ctx, path, form)
+	res, code, err := m.post(ctx, m.baseFor("facebook"), path, form)
 	if err != nil {
 		return Result{ResponseCode: code, Summary: summary + " endpoint=" + path}, err
 	}
@@ -250,8 +257,8 @@ func (m *MetaGraphPublisherAdapter) publishFacebook(ctx context.Context, req Pub
 	return Result{ExternalID: postID, ResponseCode: 200, Summary: summary + " endpoint=" + path}, nil
 }
 
-func (m *MetaGraphPublisherAdapter) post(ctx context.Context, path string, form url.Values) (map[string]any, int, error) {
-	endpoint := m.base() + "/" + m.version() + path
+func (m *MetaGraphPublisherAdapter) post(ctx context.Context, base, path string, form url.Values) (map[string]any, int, error) {
+	endpoint := base + "/" + m.version() + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, 0, err
@@ -260,8 +267,8 @@ func (m *MetaGraphPublisherAdapter) post(ctx context.Context, path string, form 
 	return m.doJSON(req)
 }
 
-func (m *MetaGraphPublisherAdapter) get(ctx context.Context, path string, query url.Values) (map[string]any, int, error) {
-	endpoint := m.base() + "/" + m.version() + path + "?" + query.Encode()
+func (m *MetaGraphPublisherAdapter) get(ctx context.Context, base, path string, query url.Values) (map[string]any, int, error) {
+	endpoint := base + "/" + m.version() + path + "?" + query.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, 0, err
