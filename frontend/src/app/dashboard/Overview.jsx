@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApprovalJournalCard, ApprovalPostCard, ApprovalHistoryDialog } from './ApprovalCards.jsx'
+import MetricCards from './ui/MetricCards.jsx'
 import { api, rupiah } from '../../lib/api.js'
 import { toast } from '../../lib/toast.js'
 import { navigate } from '../router.js'
@@ -9,14 +11,17 @@ import {
   IconClock,
   IconSparkle,
   IconTaskAlt,
+  IconTrendUp,
+  IconWallet,
+  IconReceivable,
+  IconPayable,
+  IconPackage,
 } from './ui/DashIcons.jsx'
 import {
   DashConfirm,
   DashNote,
   DashPanel,
   DashSkeleton,
-  DashStatusBadge,
-  dashBtnDanger,
   dashBtnGhost,
   dashBtnPrimary,
   dashBtnSecondary,
@@ -55,7 +60,6 @@ function Overview({
   pendingPosts = [],
   pendingJournals = [],
   ledgerSummary,
-  ledgerAccounts = [],
   topRecommendation,
   onChanged,
   onCreateContentForProduct,
@@ -66,16 +70,75 @@ function Overview({
   const [busyId, setBusyId] = useState('')
   const [rejectTarget, setRejectTarget] = useState(null)
   const [approveTarget, setApproveTarget] = useState(null)
+  const [historyTarget, setHistoryTarget] = useState(null)
+  const [logs, setLogs] = useState([])
+  const [logsBusy, setLogsBusy] = useState(false)
+  const [logsError, setLogsError] = useState('')
+  const historyDialog = useRef(null)
+  const historyRequest = useRef(0)
+
+  async function openHistory(kind, item) {
+    const request = ++historyRequest.current
+    setHistoryTarget({ kind, item })
+    setLogs([])
+    setLogsError('')
+    setLogsBusy(true)
+    try {
+      const path = kind === 'journal' ? `/api/v1/admin/bookkeeping/journals/${item.id}/logs` : `/api/v1/admin/posts/${item.id}/logs`
+      const list = await api(path)
+      if (request === historyRequest.current) setLogs(list ?? [])
+    } catch (err) {
+      if (request === historyRequest.current) setLogsError(err.message)
+    } finally {
+      if (request === historyRequest.current) setLogsBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!historyTarget) return
+    const previous = document.activeElement
+    const node = historyDialog.current
+    const focusable = () => [...(node?.querySelectorAll('button:not(:disabled), a[href], [tabindex="0"]') ?? [])]
+    focusable()[0]?.focus()
+    const keydown = e => {
+      if (e.key === 'Escape') { historyRequest.current++; setHistoryTarget(null); return }
+      if (e.key !== 'Tab') return
+      const elements = focusable()
+      if (!elements.length) { e.preventDefault(); return }
+      if (e.shiftKey && document.activeElement === elements[0]) { e.preventDefault(); elements.at(-1).focus() }
+      else if (!e.shiftKey && document.activeElement === elements.at(-1)) { e.preventDefault(); elements[0].focus() }
+    }
+    document.addEventListener('keydown', keydown)
+    return () => { document.removeEventListener('keydown', keydown); if (previous instanceof HTMLElement && previous.isConnected) previous.focus() }
+  }, [historyTarget])
   const [finance, setFinance] = useState(null)
   const [financeError, setFinanceError] = useState('')
   const [financeRetry, setFinanceRetry] = useState(0)
+  const [financeUpdated, setFinanceUpdated] = useState(null)
 
   useEffect(() => {
     let alive = true
-    api('/api/v1/admin/bookkeeping/reports')
-      .then(report => { if (alive) { setFinance(report); setFinanceError('') } })
-      .catch(err => { if (alive) { setFinance(null); setFinanceError(err.message) } })
-    return () => { alive = false }
+    let loading = false
+    const refresh = async () => {
+      if (loading || document.visibilityState === 'hidden') return
+      loading = true
+      try {
+        const report = await api('/api/v1/admin/bookkeeping/reports')
+        if (alive) { setFinance(report); setFinanceError(''); setFinanceUpdated(new Date()) }
+      } catch (err) {
+        if (alive) setFinanceError(err.message)
+      } finally { loading = false }
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 30000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [ledgerSummary, financeRetry])
 
   const verified = (business?.verification_status ?? 'verified') === 'verified'
@@ -250,7 +313,7 @@ function Overview({
             </span>
           }
           subtitle={`Mode aktif: ${data.ai_mode ?? 'mock'} · Reset tiap awal bulan`}
-          className="border-sl-primary/25 bg-gradient-to-br from-sl-surface via-sl-surface to-sl-dawn/30"
+          className="border-sl-primary/25 bg-sl-surface"
         >
           <p className="font-sl-number text-[28px] font-semibold text-sl-on-surface tabular-nums">
             {data.ai_left ?? 0}{' '}
@@ -352,84 +415,14 @@ function Overview({
           </div>
         ) : (
           <div className="flex flex-col gap-3.5">
-            {pendingJournals.slice(0, 2).map((j) => {
-              const key = `journal-${j.id}`
-              return (
-                <article
-                  key={key}
-                  className="bg-sl-surface rounded-sl-lg p-5 border border-sl-border shadow-[0_12px_40px_rgba(11,16,32,0.06)] flex flex-col gap-4"
-                >
-                  <header className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-sl-display text-sl-title font-bold text-sl-on-surface">
-                        {j.title || `Kunci Jurnal #${j.id}`}
-                      </h3>
-                      <p className="mt-1 font-sl-body text-sl-body text-sl-muted">
-                        Total debit/kredit {rupiah(j.total_debit)} · {j.entry_count ?? 0} baris transaksi.
-                      </p>
-                    </div>
-                    <DashStatusBadge status="draft" />
-                  </header>
-
-                  <footer className="flex flex-wrap items-center gap-2.5">
-                    <button type="button" className={dashBtnPrimary} disabled={Boolean(busyId)} onClick={() => setApproveTarget({ kind: 'journal', item: j })}>
-                      <IconTaskAlt className="h-4 w-4" />Setujui &amp; kunci
-                    </button>
-                    <Link href="/dashboard/ledger" className={dashBtnGhost}>
-                      Ubah
-                    </Link>
-                    <button
-                      type="button"
-                      disabled={busyId === key}
-                      onClick={() => setRejectTarget({ kind: 'journal', item: j })}
-                      className={dashBtnDanger}
-                    >
-                      Tolak
-                    </button>
-                  </footer>
-                </article>
-              )
-            })}
-
-            {pendingPosts.slice(0, 3).map((post) => {
-              const key = `post-${post.id}`
-              return (
-                <article
-                  key={key}
-                  className="bg-sl-surface rounded-sl-lg p-5 border border-sl-border shadow-[0_12px_40px_rgba(11,16,32,0.06)] flex flex-col gap-4"
-                >
-                  <header className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-sl-display text-sl-title font-bold text-sl-on-surface">
-                        {post.hook || `Draf Konten #${post.id}`}
-                      </h3>
-                      <p className="mt-1 font-sl-body text-sl-body text-sl-muted">
-                        {post.day_index ? `Hari ${post.day_index} · ` : ''}
-                        {post.post_time || '11:30'} WIB · {post.platform} · {post.content_type || 'PROMO'}
-                      </p>
-                    </div>
-                    <DashStatusBadge status={post.status} />
-                  </header>
-
-                  <footer className="flex flex-wrap items-center gap-2.5">
-                    <button type="button" className={dashBtnPrimary} disabled={Boolean(busyId)} onClick={() => setApproveTarget({ kind: 'post', item: post })}>
-                      <IconTaskAlt className="h-4 w-4" />Setujui
-                    </button>
-                    <Link href="/dashboard/calendar" className={dashBtnGhost}>
-                      Ubah
-                    </Link>
-                    <button
-                      type="button"
-                      disabled={busyId === key}
-                      onClick={() => setRejectTarget({ kind: 'post', item: post })}
-                      className={dashBtnDanger}
-                    >
-                      Tolak
-                    </button>
-                  </footer>
-                </article>
-              )
-            })}
+            {pendingJournals.slice(0, 2).map(item => (
+              <ApprovalJournalCard key={item.id} item={item} busyId={busyId}
+                setApproveTarget={setApproveTarget} setRejectTarget={setRejectTarget} openHistory={openHistory} />
+            ))}
+            {pendingPosts.slice(0, 3).map(item => (
+              <ApprovalPostCard key={item.id} item={item} busyId={busyId}
+                setApproveTarget={setApproveTarget} setRejectTarget={setRejectTarget} openHistory={openHistory} />
+            ))}
           </div>
         )}
       </section>
@@ -437,47 +430,23 @@ function Overview({
       {/* Ringkasan keuangan tambahan */}
       {finance && (
         <section aria-labelledby="heading-ringkasan-keuangan" className="flex flex-col gap-3.5">
-          <h2 id="heading-ringkasan-keuangan" className="font-sl-display text-sl-title font-bold text-sl-on-surface">Ringkasan Pembukuan · {finance.from} – {finance.to}</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch">
-            <Link
-              href="/dashboard/reports"
-              className="bg-sl-surface rounded-sl-lg p-5 border border-sl-border flex flex-col gap-1 hover:border-sl-primary/60"
-            >
-              <span className="font-sl-body text-sl-label font-semibold text-sl-muted">Omzet Tercatat</span>
-              <p className="font-sl-number text-sl-title font-semibold text-sl-on-surface tabular-nums">
-                {rupiah(finance.revenue - finance.returns)}
-              </p>
-              <span className="font-sl-body text-[12px] text-sl-muted">Dari transaksi penjualan</span>
-            </Link>
-            <Link
-              href="/dashboard/reports"
-              className="bg-sl-surface rounded-sl-lg p-5 border border-sl-border flex flex-col gap-1 hover:border-sl-primary/60"
-            >
-              <span className="font-sl-body text-sl-label font-semibold text-sl-muted">Estimasi Laba</span>
-              <p className="font-sl-number text-sl-title font-semibold text-sl-success tabular-nums">
-                {rupiah(finance.profit)}
-              </p>
-              <span className="font-sl-body text-[12px] text-sl-muted">Setelah biaya tercatat</span>
-            </Link>
-            <Link
-              href="/dashboard/reports"
-              className="bg-sl-surface rounded-sl-lg p-5 border border-sl-border flex flex-col gap-1 hover:border-sl-primary/60"
-            >
-              <span className="font-sl-body text-sl-label font-semibold text-sl-muted">Saldo Kas &amp; Bank</span>
-              <p className="font-sl-number text-sl-title font-semibold text-sl-on-surface tabular-nums">{rupiah(finance.cash_closing)}</p>
-              <span className="font-sl-body text-[12px] text-sl-muted">Saldo akhir jurnal terkunci</span>
-            </Link>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="heading-ringkasan-keuangan" className="font-sl-display text-sl-title font-bold text-sl-on-surface">Ringkasan Pembukuan · {finance.from} – {finance.to}</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              {financeUpdated && <span className="text-[12px] text-sl-muted">Terakhir diperbarui {new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(financeUpdated)} WIB</span>}
+              <button type="button" onClick={() => setFinanceRetry(n => n + 1)} className="text-sl-label font-semibold text-sl-primary hover:underline focus-visible:outline-2 focus-visible:outline-sl-primary">Perbarui</button>
+            </div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {[['1201','Piutang usaha'], ['2101','Utang usaha'], ['1301','Persediaan']].map(([code, label]) => {
-              const account = ledgerAccounts.find(a => a.code === code)
-              return <Link key={code} href="/dashboard/ledger" className="flex flex-col gap-1 rounded-sl-lg border border-sl-border bg-sl-surface p-4 hover:border-sl-primary/60">
-                <span className="text-sl-label font-semibold text-sl-muted">{label}</span>
-                <span className="font-sl-number text-sl-title font-semibold">{account ? rupiah(account.balance) : 'Belum tersedia'}</span>
-                <span className="text-[12px] text-sl-muted">Saldo akun jurnal terkunci</span>
-              </Link>
-            })}
-          </div>
+          <MetricCards illustrated items={[
+            { label: 'Omzet Tercatat', value: finance.revenue - finance.returns, hint: 'Dari transaksi penjualan', href: '/dashboard/reports', icon: IconBarChart, iconTone: 'bg-sl-dawn text-sl-primary' },
+            { label: 'Estimasi Laba', value: finance.profit, tone: finance.profit < 0 ? 'text-sl-error' : 'text-sl-success', hint: 'Setelah biaya tercatat', href: '/dashboard/reports', icon: IconTrendUp, iconTone: 'bg-sl-success/10 text-sl-success' },
+            { label: 'Saldo Kas & Bank', value: finance.cash_closing, hint: 'Saldo akhir jurnal terkunci', href: '/dashboard/reports', icon: IconWallet, iconTone: 'bg-sl-agent/10 text-sl-agent' },
+            ...[['1201', 'Piutang usaha', IconReceivable, 'bg-sl-agent/10 text-sl-agent'], ['2101', 'Utang usaha', IconPayable, 'bg-sl-warning/25 text-sl-on-warning'], ['1301', 'Persediaan', IconPackage, 'bg-sl-success/10 text-sl-success']].map(([code, label, icon, iconTone]) => {
+              const account = finance.accounts?.find(a => a.code === code)
+              const balance = account == null ? null : ['liability', 'equity', 'revenue'].includes(account.type) ? -account.closing : account.closing
+              return { label, value: balance, hint: 'Saldo akun jurnal terkunci', href: '/dashboard/ledger', icon, iconTone }
+            }),
+          ]} />
         </section>
       )}
       {financeError && <DashPanel title="Ringkasan Pembukuan">
@@ -497,8 +466,9 @@ function Overview({
         </div>
 
         {promoProduct ? (
-          <article className="bg-sl-surface rounded-sl-lg p-5 md:p-6 border border-sl-border shadow-[0_12px_40px_rgba(11,16,32,0.06)] grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
-            <div className="sm:col-span-4 rounded-sl-md overflow-hidden aspect-[4/3] sm:aspect-square bg-sl-neutral border border-sl-border">
+          <article className="rounded-sl-lg border border-sl-border bg-sl-surface p-4 shadow-[0_12px_40px_rgba(11,16,32,0.06)] sm:p-5">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+            <div className="h-36 w-full shrink-0 overflow-hidden rounded-sl-md border border-sl-border bg-sl-neutral sm:h-32 sm:w-36">
               {promoProduct.photo_url ? (
                 <img
                   src={promoProduct.photo_url}
@@ -506,29 +476,35 @@ function Overview({
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <div className="flex h-full w-full items-center justify-center font-sl-body text-sl-label text-sl-muted">
-                  <IconBarChart className="w-8 h-8 opacity-40" />
+                <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-sl-dawn/30 text-sl-primary">
+                  <IconPackage className="h-8 w-8" />
+                  <span className="text-[12px] text-sl-muted">Tanpa foto menu</span>
                 </div>
               )}
             </div>
 
-            <div className="sm:col-span-8 flex flex-col items-start gap-3">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sl-neutral border border-sl-border font-sl-body text-sl-label font-semibold text-sl-agent">
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-sl-agent/10 px-3 py-1 font-sl-body text-[12px] font-semibold text-sl-agent">
                 <IconSparkle className="w-4 h-4" />
-                {topRecommendation ? 'Saran berbasis data penjualan' : 'Menu unggulan toko'}
+                {topRecommendation ? 'Saran berbasis data penjualan' : 'Menu dari katalog'}
               </div>
 
-              <h3 className="font-sl-display text-[22px] font-bold text-sl-on-surface">
+              <h3 className="break-words font-sl-display text-[22px] font-bold text-sl-on-surface">
                 {promoProduct.name}
               </h3>
 
-              <p className="font-sl-body text-sl-body text-sl-muted">
-                {topRecommendation?.reason ||
-                  promoProduct.description ||
-                  `Harga ${rupiah(promoProduct.price)}. Siap dibuatkan draf konten promosi di Studio Poster.`}
-              </p>
-
-              <div className="flex flex-wrap items-center gap-4 pt-1">
+              {promoProduct.description && <p className="font-sl-body text-sl-label text-sl-muted">{promoProduct.description}</p>}
+              {topRecommendation?.reason && <div className="rounded-sl-md border border-sl-agent/20 bg-sl-agent/5 p-3">
+                <p className="flex items-center gap-1.5 text-sl-label font-semibold text-sl-agent"><IconBarChart className="h-4 w-4" /> Alasan rekomendasi</p>
+                <p className="mt-1 text-sl-label text-sl-muted">{topRecommendation.reason}</p>
+              </div>}
+            </div>
+            </div>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-sl-border pt-3">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                  <div><p className="text-[12px] text-sl-muted">Harga menu</p><p className="font-sl-number text-sl-title font-semibold text-sl-on-surface">{rupiah(promoProduct.price)}</p></div>
+                  {topRecommendation?.revenue != null && <div><p className="text-[12px] text-sl-muted">Penjualan tercatat</p><p className="font-sl-number text-sl-label font-semibold text-sl-success">{rupiah(topRecommendation.revenue)}</p></div>}
+                </div>
                 <button
                   type="button"
                   onClick={() => {
@@ -538,19 +514,12 @@ function Overview({
                       navigate('/dashboard/posters')
                     }
                   }}
-                  className={dashBtnSecondary}
+                  className={dashBtnPrimary}
                 >
-                  <IconSparkle className="w-4 h-4 text-sl-agent" />
+                  <IconSparkle className="w-4 h-4" />
                   Buat Konten
                 </button>
-
-                <span className="font-sl-number text-sl-label font-semibold text-sl-primary tabular-nums">
-                  {topRecommendation?.revenue
-                    ? `Penjualan tercatat: ${rupiah(topRecommendation.revenue)}`
-                    : rupiah(promoProduct.price)}
-                </span>
               </div>
-            </div>
           </article>
         ) : (
           <DashPanel title="Belum ada menu untuk direkomendasikan">
@@ -574,6 +543,8 @@ function Overview({
           const ok = await (approveTarget.kind === 'journal' ? approveJournal(approveTarget.item) : approvePost(approveTarget.item))
           if (ok) setApproveTarget(null)
         }} />
+      <ApprovalHistoryDialog historyTarget={historyTarget} setHistoryTarget={setHistoryTarget} historyDialog={historyDialog}
+        logs={logs} logsBusy={logsBusy} logsError={logsError} />
       <DashConfirm
         open={Boolean(rejectTarget)}
         title={`Tolak ${rejectTarget?.kind === 'journal' ? 'jurnal' : 'konten'} #${rejectTarget?.item?.id ?? ''}?`}

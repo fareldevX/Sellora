@@ -1,0 +1,17 @@
+.ledger-form label {
+  display: flex;
+  flex-direction: column;
+  gap: .4rem;
+  min-width: 0;
+  font-size: .8125rem;
+  font-weight: 600;
+  color: var(--color-sl-on-surface);
+}
+.ledger-form input[type="checkbox"] {
+  flex-shrink: 0;
+  accent-color: var(--color-sl-primary);
+}
+.ledger-form .ledger-check {
+  flex-direction: row;
+  align-items: center;
+}

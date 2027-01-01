@@ -1,8 +1,9 @@
+import OcrMenuReview from "./OcrMenuReview.jsx";
+import ContentNavigation from "./ui/ContentNavigation.jsx"
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { API_BASE, api, getToken, rupiah, uploadFile } from "../../lib/api.js";
 import { toast } from "../../lib/toast.js";
-import { Link } from "../router.jsx";
-import { IconClose, IconSparkle, IconUpload } from "./ui/DashIcons.jsx";
+import { IconClose, IconSparkle, IconUpload, IconReceipt, IconFileImport, IconImageScan, IconTaskAlt } from "./ui/DashIcons.jsx";
 import {
   DashConfirm,
   DashNote,
@@ -93,63 +94,39 @@ function MenuCardIcon({ name, className = "h-4 w-4" }) {
   return <svg aria-hidden="true" viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }
 
-function MenuCatalogCard({ product, busy, onIdea, onEdit, onToggle, onDelete }) {
-  const fallback = <span className="grid h-full w-full place-items-center bg-gradient-to-br from-sl-dawn to-sl-neutral text-sl-primary"><MenuCardIcon name="food" className="h-8 w-8" /></span>;
-  const iconButton = "grid h-9 w-9 shrink-0 place-items-center rounded-full border border-sl-border text-sl-muted transition-colors hover:bg-sl-neutral hover:text-sl-on-surface focus-visible:outline-2 focus-visible:outline-sl-primary disabled:opacity-50";
-  return <li className="flex min-w-0 flex-col overflow-hidden rounded-sl-lg border border-sl-border bg-sl-surface shadow-[0_8px_24px_rgba(11,16,32,0.045)]">
-    <div className="flex min-w-0 items-start gap-3 p-3.5 sm:p-4">
-      <div className="h-20 w-20 shrink-0 overflow-hidden rounded-sl-md border border-sl-border">
-        <ImageWithFallback key={product.photo_url} src={product.photo_url} alt={`Foto ${product.name}`} className="h-full w-full object-cover" fallback={fallback} />
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <p className="font-sl-number text-[10px] font-semibold uppercase tracking-wider text-sl-muted">Menu #{product.id}</p>
-          <div className="ml-auto flex flex-wrap items-center gap-1.5">
-            {!product.photo_path && <span className="rounded-full bg-sl-neutral px-2.5 py-1 font-sl-body text-[11px] font-semibold text-sl-muted">Tanpa foto</span>}
-            <span className={`inline-flex items-center rounded-full px-2.5 py-1 font-sl-body text-[11px] font-semibold ${product.available ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>
-              {product.available ? 'Tersedia' : 'Habis'}
-            </span>
-          </div>
+function MenuCatalogCard({ product, busy, onIdea, onEdit, onPhoto, onToggle, onDelete }) {
+  const iconButton = "grid h-10 w-10 shrink-0 place-items-center rounded-full border border-sl-border bg-sl-surface text-sl-muted transition-colors hover:bg-sl-neutral hover:text-sl-on-surface focus-visible:outline-2 focus-visible:outline-sl-primary disabled:opacity-50";
+  const addPhoto = <span className="flex h-full w-full flex-col items-center justify-center gap-1 text-sl-primary">
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 6h-2l-2-3H7L5 6H3v13h17v-5" /><circle cx="11" cy="12" r="3.5" /><path d="M19 4v6m-3-3h6" /></svg><span className="text-[11px] font-semibold text-sl-on-surface">Tambah foto</span>
+  </span>;
+  return <li className="flex min-w-0 flex-col rounded-sl-lg border border-sl-border bg-sl-surface p-4 shadow-[0_12px_40px_rgba(11,16,32,0.08)]">
+    <div className="flex min-w-0 items-start gap-4">
+      <button type="button" disabled={busy} onClick={onPhoto}
+        aria-label={product.photo_url ? `Ganti foto ${product.name}` : `Tambah foto ${product.name}`}
+        className={`h-24 w-24 shrink-0 overflow-hidden rounded-sl-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sl-primary ${product.photo_url ? 'border border-sl-border' : 'border border-dashed border-sl-primary/40 bg-sl-dawn/40 hover:bg-sl-dawn/60'}`}>
+        <ImageWithFallback key={product.photo_url} src={product.photo_url} alt="" className="h-full w-full object-cover" fallback={addPhoto} />
+      </button>
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-sl-number text-[12px] text-sl-muted">MENU #{product.id}</span>
+          <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-semibold ${product.available ? 'border-sl-success/30 bg-sl-surface text-sl-success' : 'border-sl-warning/40 bg-sl-warning/20 text-sl-on-warning'}`}>
+            {product.available ? <IconTaskAlt className="h-4 w-4" /> : <IconClose className="h-4 w-4" />}{product.available ? 'Tersedia' : 'Tidak tersedia'}
+          </span>
         </div>
-        <h3 className="mt-2 break-words font-sl-display text-[17px] font-bold leading-snug text-sl-on-surface">{product.name}</h3>
-        <p className="mt-1 font-sl-number text-sl-label font-bold text-sl-primary">{rupiah(product.price)}</p>
-        <p className="mt-2 line-clamp-2 font-sl-body text-sl-label leading-relaxed text-sl-muted">{product.description || 'Belum ada deskripsi menu.'}</p>
+        <h3 className="break-words font-sl-display text-[20px] font-bold leading-snug text-sl-on-surface">{product.name}</h3>
+        {product.description && <p className="line-clamp-3 text-sl-label leading-relaxed text-sl-muted">{product.description}</p>}
       </div>
     </div>
-    <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-sl-border bg-sl-neutral/20 px-3.5 py-3 sm:px-4">
-      <button type="button" disabled={busy} onClick={onIdea} className={`${dashBtnPrimary} !min-h-9 !gap-1.5 !px-3 !py-1 text-[12px]`}><IconSparkle className="h-4 w-4" />Buat ide</button>
-      <button type="button" disabled={busy} onClick={onEdit} className={`${dashBtnGhost} !min-h-9 !gap-1.5 !px-3 !py-1 text-[12px]`}><MenuCardIcon name="edit" />Edit</button>
-      <div className="ml-auto flex items-center gap-1.5">
-        <button type="button" disabled={busy} onClick={onToggle} aria-label={product.available ? `Tandai ${product.name} habis` : `Tandai ${product.name} tersedia`} title={product.available ? 'Tandai habis' : 'Tandai tersedia'} className={iconButton}><MenuCardIcon name="availability" /></button>
-        <button type="button" disabled={busy} onClick={onDelete} aria-label={`Hapus ${product.name}`} title="Hapus menu" className={`${iconButton} hover:border-sl-error/40 hover:bg-sl-error/5 hover:text-sl-error`}><MenuCardIcon name="delete" /></button>
+    <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-sl-border pt-3" style={{ marginTop: '16px' }}>
+      <span className="font-sl-number text-[24px] font-semibold leading-tight text-sl-on-surface tabular-nums">{rupiah(product.price)}</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button type="button" disabled={busy} onClick={onIdea} className={`${dashBtnPrimary} !min-h-10 !gap-1.5 !px-3 !py-1 text-[13px]`}><IconSparkle className="h-5 w-5" />Buat ide</button>
+        <button type="button" disabled={busy} onClick={onEdit} aria-label={`Edit ${product.name}`} title="Edit menu" className={iconButton}><MenuCardIcon name="edit" className="h-5 w-5" /></button>
+        <button type="button" disabled={busy} onClick={onToggle} aria-pressed={Boolean(product.available)} aria-label={product.available ? `Tandai ${product.name} habis` : `Tandai ${product.name} tersedia`} title={product.available ? 'Tandai habis' : 'Tandai tersedia'} className={`${iconButton} ${product.available ? 'text-sl-success' : 'text-sl-on-warning'}`}><MenuCardIcon name="availability" className="h-5 w-5" /></button>
+        <button type="button" disabled={busy} onClick={onDelete} aria-label={`Hapus ${product.name}`} title="Hapus menu" className={`${iconButton} hover:border-sl-error/40 hover:bg-sl-error/5 hover:text-sl-error`}><MenuCardIcon name="delete" className="h-5 w-5" /></button>
       </div>
     </div>
   </li>;
-}
-
-function ContentSubNav({ current }) {
-  const tabs = [
-    { key: "calendar", href: "/dashboard/calendar", label: "Kalender Konten" },
-    { key: "posters", href: "/dashboard/posters", label: "Studio Poster" },
-    { key: "menus", href: "/dashboard/menus", label: "Daftar Menu" },
-  ];
-  return (
-    <div className="flex flex-wrap gap-2">
-      {tabs.map((tab) => (
-        <Link
-          key={tab.key}
-          href={tab.href}
-          className={`rounded-full px-4 py-2 min-h-[44px] inline-flex items-center font-sl-body text-sl-label font-semibold transition-colors ${
-            current === tab.key
-              ? "bg-sl-dawn/70 text-sl-on-surface border border-sl-primary/40"
-              : "bg-sl-surface text-sl-muted border border-sl-border hover:text-sl-on-surface"
-          }`}
-        >
-          {tab.label}
-        </Link>
-      ))}
-    </div>
-  );
 }
 
 function EditMenuDialog({
@@ -160,6 +137,7 @@ function EditMenuDialog({
   onSave,
   onCancel,
   onPickPhoto,
+  focusPhoto,
 }) {
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const requestClose = useCallback(() => {
@@ -253,7 +231,7 @@ function EditMenuDialog({
                 Nama menu <span className="text-sl-primary">*</span>
                 <input
                   id="edit-menu-name"
-                  autoFocus
+                  autoFocus={!focusPhoto}
                   value={value.name}
                   onChange={(event) =>
                     onChange({ ...value, name: event.target.value })
@@ -378,6 +356,7 @@ function EditMenuDialog({
                       {value.photo_path ? "Ganti foto" : "Tambah foto"}
                       <input
                         type="file"
+                        autoFocus={focusPhoto}
                         accept="image/*"
                         disabled={busy}
                         onChange={onPickPhoto}
@@ -487,6 +466,7 @@ function Menus({ business }) {
   const [loadError, setLoadError] = useState("");
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState(null);
+  const [focusPhoto, setFocusPhoto] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingDelete, setPendingDelete] = useState(null);
@@ -497,6 +477,7 @@ function Menus({ business }) {
   const [sortBy, setSortBy] = useState("name");
   const [menuPage, setMenuPage] = useState(1);
   const [ocrItems, setOcrItems] = useState([]);
+  const [ocrScanned, setOcrScanned] = useState(false);
   const verified = (business?.verification_status ?? "verified") === "verified";
 
   const load = useCallback(() => api("/api/v1/admin/products"), []);
@@ -714,6 +695,7 @@ function Menus({ business }) {
 
   const scanOcr = async (event) => {
     const file = event.target.files?.[0];
+    event.target.value = "";
     if (!file) return;
     setBusy(true);
     setNote("");
@@ -728,28 +710,14 @@ function Menus({ business }) {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.message ?? `HTTP ${res.status}`);
       setOcrItems(body.data?.items ?? []);
+      setOcrScanned(true);
       toast("Hasil scan menu (Mode simulasi) siap ditinjau", "success");
     } catch (err) {
       toast(`Scan OCR gagal: ${err.message}`, "error");
     } finally {
       setBusy(false);
-      event.target.value = "";
     }
   };
-
-  const addOcrItem = (item, idx) =>
-    run(`Tambah ${item.name}`, async () => {
-      await api("/api/v1/admin/products", {
-        method: "POST",
-        body: JSON.stringify({
-          name: item.name,
-          price: Number(item.price || 0),
-          description: item.description,
-          photo_path: "",
-        }),
-      });
-      setOcrItems((curr) => curr.filter((_, i) => i !== idx));
-    });
 
   const saveEditedProduct = async (event) => {
     event.preventDefault();
@@ -770,12 +738,12 @@ function Menus({ business }) {
 
   return (
     <div className="flex flex-col gap-5 min-w-0">
-      <ContentSubNav current="menus" />
+      <ContentNavigation current="menus" />
       <DashNote text={note} tone={note.includes("gagal") ? "error" : "info"} />
       {busy && <DashSpinner label="Menyimpan perubahan…" />}
 
       <DashPanel
-        title="Tambah Menu"
+        title={<span className="inline-flex items-center gap-2.5"><span className="grid h-10 w-10 place-items-center rounded-xl bg-sl-dawn text-sl-primary"><IconReceipt className="h-5 w-5" /></span>Tambah Menu</span>}
         subtitle="Isi informasi yang akan tampil di katalog toko. Foto bisa ditambahkan sekarang atau nanti."
       >
         <form onSubmit={submit} className="space-y-5">
@@ -947,29 +915,35 @@ function Menus({ business }) {
       </DashPanel>
 
       {/* Import CSV & Scan Foto Menu (Mock OCR) */}
-      <div className="grid gap-5 lg:grid-cols-2 min-w-0">
+      <div className="grid min-w-0 gap-5">
         <DashPanel
-          title="Import Menu dari CSV"
+          title={<span className="inline-flex items-center gap-2.5"><span className="grid h-10 w-10 place-items-center rounded-xl bg-sl-dawn text-sl-primary"><IconFileImport className="h-5 w-5" /></span>Impor Menu dari CSV</span>}
           subtitle="Format kolom: nama,harga,deskripsi (dipisah koma atau titik koma)"
-          action={
-            <button
-              type="button"
-              onClick={() => setCsvText(SAMPLE_MENU_CSV)}
-              className="font-sl-body text-sl-label font-semibold text-sl-primary hover:underline cursor-pointer"
-            >
-              Isi contoh CSV
-            </button>
-          }
         >
-          <form onSubmit={importCsv} className="flex flex-col gap-3">
+          <form onSubmit={importCsv} className="flex flex-col gap-4 rounded-sl-lg border border-sl-border bg-sl-surface p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[13px] font-semibold text-sl-on-surface">Data CSV</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setCsvText(SAMPLE_MENU_CSV)}
+                className="font-sl-body text-sl-label font-semibold text-sl-primary hover:underline focus-visible:outline-2 focus-visible:outline-sl-primary disabled:opacity-50"
+              >
+                Isi contoh CSV
+              </button>
+            </div>
+            <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-sl-on-surface">
+              <span className="font-normal text-sl-muted">Tempel data menu atau gunakan contoh CSV di atas.</span>
             <textarea
+              aria-label="Data CSV menu"
               value={csvText}
               onChange={(e) => setCsvText(e.target.value)}
-              rows={4}
+              rows={6}
               placeholder="nama,harga,deskripsi&#10;Kopi Susu 1L,85000,Kopi susu gula aren"
               className={dashInput}
             />
-            <div className="flex flex-wrap gap-2">
+            </label>
+            <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-sl-border pt-3">
               <button
                 type="submit"
                 disabled={busy || !csvText.trim()}
@@ -1058,60 +1032,36 @@ function Menus({ business }) {
           </form>
         </DashPanel>
 
-        <DashPanel
-          title="Scan Selebaran Menu (OCR)"
+        {!ocrScanned && <DashPanel
+          title={<span className="inline-flex items-center gap-2.5"><span className="grid h-10 w-10 place-items-center rounded-xl bg-sl-agent/10 text-sl-agent"><IconImageScan className="h-5 w-5" /></span>Scan Selebaran Menu (OCR)</span>}
           subtitle="Mode simulasi (mock): menghasilkan contoh item untuk ditinjau sebelum masuk katalog"
         >
-          <label className="flex w-full min-w-0 flex-col items-start gap-2 rounded-sl-md border border-dashed border-sl-border bg-sl-neutral/60 p-4 cursor-pointer">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-sl-warning px-2.5 py-0.5 font-sl-body text-[12px] font-semibold text-sl-on-warning">
-              Mode simulasi (Mock OCR)
-            </span>
-            <span className="font-sl-body text-sl-body text-sl-on-surface font-semibold">
-              Pilih foto daftar menu
-            </span>
-            <input
-              type="file"
-              accept="image/*"
-              disabled={busy}
-              onChange={scanOcr}
-              className="block w-full max-w-full text-sl-label text-sl-muted"
-            />
-          </label>
-
-          {ocrItems.length > 0 && (
-            <ul className="space-y-2">
-              {ocrItems.map((item, idx) => (
-                <li
-                  key={`${item.name}-${idx}`}
-                  className="flex items-center justify-between gap-3 rounded-sl-md border border-sl-border bg-sl-neutral/50 p-3"
-                >
-                  <div className="min-w-0">
-                    <p className="font-sl-display text-sl-body font-bold text-sl-on-surface truncate">
-                      {item.name}
-                    </p>
-                    <p className="font-sl-number text-sl-label text-sl-primary">
-                      {rupiah(item.price)}
-                    </p>
-                    <p className="font-sl-body text-[12px] text-sl-muted truncate">
-                      {item.description}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => addOcrItem(item, idx)}
-                    className={dashBtnSecondary}
-                  >
-                    Tambahkan
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </DashPanel>
+          <div className="rounded-sl-lg border border-sl-border bg-sl-surface p-4">
+            <div className="flex flex-col items-center gap-3 rounded-sl-lg border border-dashed border-sl-primary/35 bg-sl-dawn/20 px-4 py-6 text-center">
+              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-sl-surface text-sl-agent shadow-sm"><IconImageScan className="h-6 w-6" /></span>
+              <div><p className="font-sl-display text-sl-body font-bold text-sl-on-surface">Pilih foto daftar menu</p>
+                <p className="mt-1 max-w-sm text-[13px] leading-relaxed text-sl-muted">Unggah gambar untuk menghasilkan contoh OCR simulasi yang dapat ditinjau.</p></div>
+              <label className={`${dashBtnPrimary} cursor-pointer focus-within:outline-2 focus-within:outline-sl-primary ${busy ? 'pointer-events-none opacity-50' : ''}`}>
+                <IconUpload className="h-4 w-4" /> {busy ? 'Memproses…' : 'Pilih gambar'}
+                <input type="file" accept="image/*" disabled={busy} onChange={scanOcr} className="sr-only" />
+              </label>
+              <span className="rounded-full bg-sl-warning/25 px-3 py-1 text-[11px] font-semibold text-sl-on-warning">OCR simulasi</span>
+            </div>
+          </div>
+        </DashPanel>}
       </div>
 
-      <DashPanel title={`Daftar Menu (${products.length})`}>
+      {ocrScanned && <DashPanel
+        title={<span className="inline-flex items-center gap-2.5"><span className="grid h-10 w-10 place-items-center rounded-xl bg-sl-agent/10 text-sl-agent"><IconImageScan className="h-5 w-5" /></span>Scan Selebaran Menu (OCR)</span>}
+        subtitle="OCR simulasi · Tinjau hasil sebelum masuk katalog."
+      >
+        <OcrMenuReview items={ocrItems} products={products}
+            refresh={async () => { const items = await load(); setProducts(items); return items }}
+            onRestart={() => { setOcrItems([]); setOcrScanned(false) }}
+            onCatalog={() => document.getElementById("menu-catalog")?.scrollIntoView({ behavior: "smooth" })} />
+      </DashPanel>}
+
+      <div id="menu-catalog" className="scroll-mt-20"><DashPanel title={`Daftar Menu (${products.length})`}>
         <div className="grid gap-3 rounded-sl-md border border-sl-border bg-sl-neutral/30 p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-[minmax(0,1fr)_200px_200px]">
           <div>
             <label
@@ -1259,14 +1209,15 @@ function Menus({ business }) {
             </p>
           </div>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 min-w-0">
+          <ul className="grid min-w-0 gap-4 xl:grid-cols-2">
             {pageProducts.map((product) => (
               <MenuCatalogCard
                 key={product.id}
                 product={product}
                 busy={busy}
                 onIdea={() => generateIdea(product)}
-                onEdit={() => setEditing({ ...product })}
+                onEdit={() => { setFocusPhoto(false); setEditing({ ...product }) }}
+                onPhoto={() => { setFocusPhoto(true); setEditing({ ...product }) }}
                 onToggle={() => toggleAvailable(product)}
                 onDelete={() => setPendingDelete(product)}
               />
@@ -1310,7 +1261,7 @@ function Menus({ business }) {
             </div>
           </nav>
         )}
-      </DashPanel>
+      </DashPanel></div>
 
       <DashConfirm
         open={Boolean(pendingDelete)}
@@ -1327,6 +1278,7 @@ function Menus({ business }) {
         <EditMenuDialog
           product={products.find((item) => item.id === editing.id)}
           value={editing}
+          focusPhoto={focusPhoto}
           busy={busy}
           onChange={setEditing}
           onSave={saveEditedProduct}

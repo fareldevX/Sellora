@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api.js";
 import { toast } from "../../lib/toast.js";
-import { Link } from "../router.jsx";
+import ContentNavigation from "./ui/ContentNavigation.jsx";
 import {
   IconCalendar,
   IconClose,
@@ -582,26 +582,7 @@ function Calendar({ business, onChanged }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap gap-2">
-        <Link
-          href="/dashboard/calendar"
-          className="rounded-full px-4 py-2 min-h-[44px] inline-flex items-center font-sl-body text-sl-label font-semibold bg-sl-dawn/70 text-sl-on-surface border border-sl-primary/40"
-        >
-          Kalender Konten
-        </Link>
-        <Link
-          href="/dashboard/posters"
-          className="rounded-full px-4 py-2 min-h-[44px] inline-flex items-center font-sl-body text-sl-label font-semibold bg-sl-surface text-sl-muted border border-sl-border hover:text-sl-on-surface"
-        >
-          Studio Poster
-        </Link>
-        <Link
-          href="/dashboard/menus"
-          className="rounded-full px-4 py-2 min-h-[44px] inline-flex items-center font-sl-body text-sl-label font-semibold bg-sl-surface text-sl-muted border border-sl-border hover:text-sl-on-surface"
-        >
-          Daftar Menu
-        </Link>
-      </div>
+      <ContentNavigation current="calendar" />
 
       <DashNote text={note} tone={note ? "error" : "info"} />
       {busy && <DashSpinner label="Menghubungi AI / menyimpan…" />}
@@ -636,7 +617,7 @@ function Calendar({ business, onChanged }) {
       )}
 
       <DashPanel
-        title="Kelola Kalender Konten"
+        title={<span className="inline-flex items-center gap-2.5"><span className="grid h-10 w-10 place-items-center rounded-xl bg-sl-dawn text-sl-primary"><IconCalendar className="h-5 w-5" /></span>Kelola Kalender Konten</span>}
         subtitle="Tinjau draf, perbarui isi, lalu setujui dan jadwalkan publikasi."
         action={
           <div className="flex flex-wrap items-center gap-2">

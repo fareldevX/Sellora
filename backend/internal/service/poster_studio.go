@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -55,6 +56,7 @@ func (s *Service) PreviewPoster(ctx context.Context, businessID, productID int64
 		TextColor:    tpl.TextColor,
 		BrandColor:   business.BrandColor,
 	}, filepath.Join(s.Cfg.DataDir, filepath.FromSlash(rel))); err != nil {
+		_ = os.Remove(filepath.Join(s.Cfg.DataDir, filepath.FromSlash(rel)))
 		return "", "", err
 	}
 	return s.mediaURL(rel), rel, nil
@@ -108,16 +110,21 @@ func (s *Service) CreateDraftPost(ctx context.Context, businessID, productID int
 	}
 	post, err := s.GetPost(postID)
 	if err != nil {
+		_, _ = s.Store.DB.Exec(`DELETE FROM content_posts WHERE id = ? AND business_id = ?`, postID, businessID)
 		return models.Post{}, err
 	}
 	rel, err := s.renderPoster(ctx, post, tpl)
 	if err != nil {
+		_, _ = s.Store.DB.Exec(`DELETE FROM content_posts WHERE id = ? AND business_id = ?`, postID, businessID)
 		return models.Post{}, err
 	}
 	if err := s.updatePoster(postID, rel); err != nil {
+		_, _ = s.Store.DB.Exec(`DELETE FROM content_posts WHERE id = ? AND business_id = ?`, postID, businessID)
 		return models.Post{}, err
 	}
 	if err := s.addLog(postID, actorOr(actor), "", models.StatusDraft, "poster studio: "+tpl.Code); err != nil {
+		_, _ = s.Store.DB.Exec(`DELETE FROM content_posts WHERE id = ? AND business_id = ?`, postID, businessID)
+		_ = os.Remove(filepath.Join(s.Cfg.DataDir, filepath.FromSlash(rel)))
 		return models.Post{}, err
 	}
 	return s.GetPost(postID)

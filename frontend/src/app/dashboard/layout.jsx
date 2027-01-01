@@ -155,7 +155,7 @@ function AgentActivityBody({
           {agentLogs.length === 0 ? (
             <div className="rounded-sl-md border border-dashed border-sl-border bg-sl-neutral/60 p-4">
               <p className="font-sl-body text-sl-label text-sl-muted">
-                Belum ada log tool call pada sesi ini. Jalankan analisis di <strong>Transaksi &amp; Jurnal</strong> untuk melihat langkah agen secara langsung.
+                Belum ada aktivitas pembukuan. Jalankan Agen Pembukuan di <strong>Transaksi &amp; Jurnal</strong> untuk melihat langkah dan lognya.
               </p>
             </div>
           ) : (
@@ -204,6 +204,67 @@ function AgentActivityBody({
   )
 }
 
+const AGENT_PAGES = new Set(['/dashboard/ledger', '/dashboard/approvals', '/dashboard/reports'])
+const AGENT_PREF_KEY = 'sellora.bookkeeping-agent-panel'
+
+function readAgentPreferences() {
+  try {
+    const value = JSON.parse(localStorage.getItem(AGENT_PREF_KEY) || '{}')
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  } catch {
+    return {}
+  }
+}
+
+function AgentPanelHeader({ paused, running, onClose }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-2">
+          <IconBot className="mt-1 h-5 w-5 shrink-0 text-sl-agent" />
+          <h2 id="bookkeeping-agent-title" className="min-w-0 font-sl-display text-sl-title font-bold text-sl-on-surface">Aktivitas Agen Pembukuan</h2>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Tutup Aktivitas Agen Pembukuan"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-sl-border text-sl-muted hover:bg-sl-neutral focus-visible:outline-2 focus-visible:outline-sl-agent">
+          <IconClose className="h-5 w-5" />
+        </button>
+      </div>
+      <span className={`inline-flex items-center gap-1 self-start rounded-full px-2.5 py-1 text-[12px] font-semibold ${paused ? 'bg-sl-warning text-sl-on-warning' : 'border border-sl-border bg-sl-neutral text-sl-agent'}`}>
+        {paused ? <IconPause className="h-3.5 w-3.5" /> : <IconPlay className="h-3.5 w-3.5" />}
+        {paused ? 'Dijeda' : running ? 'Berjalan' : 'Aktif'}
+      </span>
+    </div>
+  )
+}
+
+function AgentPanelDrawer({ headerRef, onClose, children }) {
+  const dialogRef = useRef(null)
+  useEffect(() => {
+    const dialog = dialogRef.current
+    const position = () => {
+      const top = Math.max(0, Math.ceil(headerRef.current?.getBoundingClientRect().bottom ?? 90))
+      dialog.style.top = `${top}px`
+      dialog.style.height = `calc(100dvh - ${top}px)`
+    }
+    position()
+    dialog.showModal()
+    dialog.querySelector('button')?.focus()
+    window.addEventListener('resize', position)
+    return () => {
+      window.removeEventListener('resize', position)
+      dialog.close()
+    }
+  }, [headerRef])
+  return (
+    <dialog ref={dialogRef} id="bookkeeping-agent-panel" aria-labelledby="bookkeeping-agent-title"
+      onCancel={(event) => { event.preventDefault(); onClose() }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose() }}
+      className="fixed bottom-0 left-auto right-0 m-0 max-h-none w-[min(360px,100%)] max-w-none overflow-y-auto border-l border-sl-border bg-sl-surface p-0 text-sl-on-surface backdrop:bg-black/40">
+      <div className="flex min-h-full flex-col gap-5 p-5">{children}</div>
+    </dialog>
+  )
+}
+
 function Layout({
   path,
   business,
@@ -211,6 +272,7 @@ function Layout({
   pendingCount = 0,
   notifications = [],
   agentPaused = false,
+  agentRunning = false,
   onToggleAgentPause,
   agentLogs = [],
   agentStep = 0,
@@ -219,8 +281,41 @@ function Layout({
 }) {
   const [notifOpen, setNotifOpen] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [sheetOpen, setSheetOpen] = useState(false)
+  const [agentPreferences, setAgentPreferences] = useState(readAgentPreferences)
+  const [isDesktop, setIsDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches)
+  const mobileHeaderRef = useRef(null)
+  const agentOpenerRef = useRef(null)
   const notifRef = useRef(null)
+
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1024px)')
+    const update = () => setIsDesktop(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+
+  const supportsAgent = AGENT_PAGES.has(path)
+  const agentPreferenceKey = `${path}:${isDesktop ? 'desktop' : 'drawer'}`
+  const agentOpen = supportsAgent && (typeof agentPreferences[agentPreferenceKey] === 'boolean'
+    ? agentPreferences[agentPreferenceKey]
+    : isDesktop && path === '/dashboard/ledger')
+  const setAgentOpen = (open) => {
+    const next = { ...agentPreferences, [agentPreferenceKey]: open }
+    setAgentPreferences(next)
+    try { localStorage.setItem(AGENT_PREF_KEY, JSON.stringify(next)) } catch { /* Storage may be unavailable. */ }
+    if (open) setMobileMenuOpen(false)
+    else if (!isDesktop) requestAnimationFrame(() => agentOpenerRef.current?.focus())
+  }
+  const agentOpener = (desktop) => supportsAgent && (
+    <button type="button" ref={isDesktop === desktop ? agentOpenerRef : undefined}
+      onClick={() => setAgentOpen(!agentOpen)} aria-label="Aktivitas Agen" aria-expanded={agentOpen} aria-controls="bookkeeping-agent-panel"
+      className="relative inline-flex min-h-11 items-center gap-2 rounded-full border border-sl-border bg-sl-surface px-3 text-sl-label font-semibold text-sl-on-surface hover:bg-sl-neutral focus-visible:outline-2 focus-visible:outline-sl-agent">
+      <IconBot className="h-5 w-5 text-sl-agent" />
+      <span className="hidden sm:inline">Aktivitas Agen</span>
+      <span className="sr-only sm:hidden">Aktivitas Agen</span>
+      {agentRunning && <span className="h-2.5 w-2.5 rounded-full bg-sl-success" aria-label="Agen sedang berjalan" />}
+    </button>
+  )
 
   const slug = business?.slug
   const accounts = overview?.accounts ?? []
@@ -355,7 +450,7 @@ function Layout({
       {/* =========================================================
           MOBILE TOP HEADER (< 1024px)
       ========================================================== */}
-      <header className="lg:hidden sticky top-0 z-30 bg-sl-surface border-b border-sl-border px-4 py-2.5 flex flex-col gap-2">
+      <header ref={mobileHeaderRef} className="lg:hidden sticky top-0 z-30 bg-sl-surface border-b border-sl-border px-4 py-2.5 flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-sl-primary text-sl-on-primary shrink-0">
@@ -369,6 +464,7 @@ function Layout({
           </div>
 
           <div className="flex items-center gap-2">
+            {agentOpener(false)}
             <button
               type="button"
               onClick={() => setNotifOpen((o) => !o)}
@@ -478,6 +574,8 @@ function Layout({
           <IconChevronRight className="w-4 h-4 text-sl-muted" />
           <span aria-current="page" className="font-semibold text-sl-on-surface">{pageTitle}</span>
         </nav>
+        <div className="flex items-center gap-2">
+        {agentOpener(true)}
         <button
           type="button"
           onClick={() => setNotifOpen((o) => !o)}
@@ -492,6 +590,7 @@ function Layout({
             </span>
           )}
         </button>
+        </div>
         {notifOpen && (
           <div role="region" aria-label="Daftar notifikasi" className="absolute right-6 top-[58px] z-50 flex w-80 flex-col gap-3 rounded-sl-lg border border-sl-border bg-sl-surface p-4 text-sl-on-surface shadow-[0_12px_40px_rgba(11,16,32,0.14)] xl:right-10">
             <div className="flex items-center justify-between border-b border-sl-border pb-2">
@@ -549,76 +648,22 @@ function Layout({
       </main>
       </div>
 
-      {/* =========================================================
-          PANEL KANAN DESKTOP: AKTIVITAS AGEN (320px)
-      ========================================================== */}
-      <aside
-        aria-label="Panel Aktivitas Agen"
-        className="hidden lg:flex w-[320px] shrink-0 bg-sl-surface border-l border-sl-border p-6 flex-col gap-5 sticky top-0 h-screen overflow-y-auto"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <IconBot className="w-5 h-5 text-sl-agent" />
-            <h2 className="font-sl-display text-sl-title font-bold text-sl-on-surface">Aktivitas Agen</h2>
-          </div>
-          <span
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-sl-body text-[12px] font-semibold ${
-              agentPaused
-                ? 'bg-sl-warning text-sl-on-warning'
-                : 'bg-sl-neutral border border-sl-border text-sl-agent'
-            }`}
-          >
-            {agentPaused ? <IconPause className="w-3.5 h-3.5" /> : <IconPlay className="w-3.5 h-3.5" />}
-            {agentPaused ? 'Dijeda' : 'Aktif'}
-          </span>
-        </div>
-
-        <AgentActivityBody
-          agentPaused={agentPaused}
-          onTogglePause={onToggleAgentPause}
-          agentLogs={agentLogs}
-          agentStep={agentStep}
-        />
-      </aside>
-
-      {/* =========================================================
-          MOBILE BOTTOM SHEET AGEN & BOTTOM NAVIGATION (< 1024px)
-      ========================================================== */}
-      <section
-        aria-label="Panel Aktivitas Agen"
-        className="lg:hidden w-full bg-sl-surface border-t border-sl-border rounded-t-sl-lg px-4 pt-2 pb-4 flex flex-col gap-3"
-      >
-        <button
-          type="button"
-          onClick={() => setSheetOpen((s) => !s)}
-          aria-expanded={sheetOpen}
-          className="w-full flex flex-col items-center gap-2 py-1 cursor-pointer"
-        >
-          <span className="w-10 h-1 rounded-full bg-sl-border block" />
-          <div className="w-full flex items-center justify-between">
-            <span className="inline-flex items-center gap-2 font-sl-display text-sl-body font-bold text-sl-on-surface">
-              <IconBot className="w-5 h-5 text-sl-agent" />
-              Aktivitas Agen
-            </span>
-            <span
-              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-sl-body text-[12px] font-semibold ${
-                agentPaused ? 'bg-sl-warning text-sl-on-warning' : 'bg-sl-neutral border border-sl-border text-sl-agent'
-              }`}
-            >
-              {agentPaused ? 'Dijeda' : 'Aktif'}
-            </span>
-          </div>
-        </button>
-
-        {sheetOpen && (
-          <AgentActivityBody
-            agentPaused={agentPaused}
-            onTogglePause={onToggleAgentPause}
-            agentLogs={agentLogs}
-            agentStep={agentStep}
-          />
-        )}
-      </section>
+      {supportsAgent && (agentOpen ? (
+        isDesktop ? (
+          <aside id="bookkeeping-agent-panel" aria-labelledby="bookkeeping-agent-title"
+            className="sticky top-0 flex h-screen w-[320px] shrink-0 flex-col gap-5 overflow-y-auto border-l border-sl-border bg-sl-surface p-6">
+            <AgentPanelHeader paused={agentPaused} running={agentRunning} onClose={() => setAgentOpen(false)} />
+            <AgentActivityBody agentPaused={agentPaused} onTogglePause={onToggleAgentPause}
+              agentLogs={agentLogs} agentStep={agentStep} />
+          </aside>
+        ) : (
+          <AgentPanelDrawer headerRef={mobileHeaderRef} onClose={() => setAgentOpen(false)}>
+            <AgentPanelHeader paused={agentPaused} running={agentRunning} onClose={() => setAgentOpen(false)} />
+            <AgentActivityBody agentPaused={agentPaused} onTogglePause={onToggleAgentPause}
+              agentLogs={agentLogs} agentStep={agentStep} />
+          </AgentPanelDrawer>
+        )
+      ) : <div id="bookkeeping-agent-panel" hidden />)}
 
       <nav
         aria-label="Navigasi Dashboard Mobile"

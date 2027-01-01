@@ -46,14 +46,14 @@ type aiKeyRow struct {
 }
 
 type aiPolicyRow struct {
-	TaskType   string
-	Primary    int64
-	Fallback   int64
-	Model      string
-	Temp       float64
-	MaxTokens  int
-	IsActive   bool
-	UpdatedAt  string
+	TaskType  string
+	Primary   int64
+	Fallback  int64
+	Model     string
+	Temp      float64
+	MaxTokens int
+	IsActive  bool
+	UpdatedAt string
 }
 
 type aiRuntimeConfig struct {
@@ -386,24 +386,24 @@ type AIKeyView struct {
 }
 
 type AIRoutingView struct {
-	TaskType       string  `json:"task_type"`
-	PrimaryID      int64   `json:"primary_provider_id"`
-	FallbackID     int64   `json:"fallback_provider_id"`
-	Model          string  `json:"model"`
-	Temperature    float64 `json:"temperature"`
-	MaxTokens      int     `json:"max_tokens"`
-	IsActive       bool    `json:"is_active"`
-	UpdatedAt      string  `json:"updated_at"`
+	TaskType    string  `json:"task_type"`
+	PrimaryID   int64   `json:"primary_provider_id"`
+	FallbackID  int64   `json:"fallback_provider_id"`
+	Model       string  `json:"model"`
+	Temperature float64 `json:"temperature"`
+	MaxTokens   int     `json:"max_tokens"`
+	IsActive    bool    `json:"is_active"`
+	UpdatedAt   string  `json:"updated_at"`
 }
 
 type AISettingsView struct {
-	AIMode           string `json:"ai_mode"`
-	AIModeEnv        string `json:"ai_mode_env"`
-	MonthlyQuota     int    `json:"monthly_quota"`
-	MonthlyQuotaEnv  int    `json:"monthly_quota_env"`
-	AllowMock        bool   `json:"allow_mock_fallback"`
-	VaultReady       bool   `json:"vault_ready"`
-	VaultSource      string `json:"vault_source"`
+	AIMode          string `json:"ai_mode"`
+	AIModeEnv       string `json:"ai_mode_env"`
+	MonthlyQuota    int    `json:"monthly_quota"`
+	MonthlyQuotaEnv int    `json:"monthly_quota_env"`
+	AllowMock       bool   `json:"allow_mock_fallback"`
+	VaultReady      bool   `json:"vault_ready"`
+	VaultSource     string `json:"vault_source"`
 }
 
 type AIAdminOverview struct {
@@ -418,7 +418,7 @@ type AIAdminOverview struct {
 func (s *Service) AIAdminOverview() (AIAdminOverview, error) {
 	db := s.Store.DB
 	out := AIAdminOverview{Providers: []AIProviderView{}, Keys: []AIKeyView{}, Routing: []AIRoutingView{},
-		Tasks: []string{"WEEKLY_CALENDAR", "REGEN_SLOT", "MENU_OCR"}}
+		Tasks: []string{"WEEKLY_CALENDAR", "REGEN_SLOT", "MENU_OCR", "BOOKKEEPING"}}
 
 	rows, err := db.Query(`SELECT id, code, name, base_url, default_model, is_enabled, priority, timeout_ms, updated_at FROM ai_providers ORDER BY priority, id`)
 	if err != nil {

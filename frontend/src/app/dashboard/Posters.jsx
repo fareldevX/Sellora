@@ -1,3 +1,5 @@
+import ContentNavigation from "./ui/ContentNavigation.jsx"
+import { IconSparkle } from './ui/DashIcons.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../lib/api.js'
 import { toast } from '../../lib/toast.js'
@@ -370,15 +372,11 @@ function Posters({ preselectedProductId }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap gap-2">
-        <Link href="/dashboard/calendar" className="rounded-full px-4 py-2 min-h-[44px] inline-flex items-center font-sl-body text-sl-label font-semibold bg-sl-surface text-sl-muted border border-sl-border hover:text-sl-on-surface">Kalender Konten</Link>
-        <Link href="/dashboard/posters" className="rounded-full px-4 py-2 min-h-[44px] inline-flex items-center font-sl-body text-sl-label font-semibold bg-sl-dawn/70 text-sl-on-surface border border-sl-primary/40">Studio Poster</Link>
-        <Link href="/dashboard/menus" className="rounded-full px-4 py-2 min-h-[44px] inline-flex items-center font-sl-body text-sl-label font-semibold bg-sl-surface text-sl-muted border border-sl-border hover:text-sl-on-surface">Daftar Menu</Link>
-      </div>
+      <ContentNavigation current="posters" />
 
       <DashNote text={note} tone={note ? 'error' : 'info'} />
 
-      <DashPanel title="Studio Poster" subtitle="Pilih menu, tentukan template, edit teks, lihat preview, lalu simpan sebagai draf konten.">
+      <DashPanel title={<span className="inline-flex items-center gap-2.5"><span className="grid h-10 w-10 place-items-center rounded-xl bg-sl-dawn text-sl-primary"><IconSparkle className="h-5 w-5" /></span>Studio Poster</span>} subtitle="Pilih menu, tentukan template, edit teks, lihat preview, lalu simpan sebagai draf konten.">
         <div className="grid gap-5 lg:grid-cols-2">
           <form onSubmit={renderStudio} className="space-y-4">
             <div className="rounded-sl-md border border-sl-border bg-sl-neutral/30 p-4">

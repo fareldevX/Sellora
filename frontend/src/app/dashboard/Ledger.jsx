@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import './ledger-forms.css'
 import { api, rupiah } from '../../lib/api.js'
 import { toast } from '../../lib/toast.js'
 import BookkeepingFoundation from './BookkeepingFoundation.jsx'
@@ -13,6 +14,8 @@ import {
   IconSparkle,
   IconTaskAlt,
   IconReceipt,
+  IconWarning,
+  IconSearch,
 } from './ui/DashIcons.jsx'
 import {
   DashConfirm,
@@ -30,8 +33,15 @@ import {
 const journalText = j => [j.id, j.title, j.entry_date, j.status, ...(j.lines ?? []).map(l => l.account_name)].join(' ')
 const journalStatus = j => j.status
 const journalOptions = [['draft','Menunggu'], ['locked','Terkunci'], ['rejected','Ditolak']]
+const ledgerSections = [
+  ['transactions', 'Transaksi & akun', 'Catat transaksi dan kelola akun', IconReceipt],
+  ['subledger', 'Subbuku & periode', 'Piutang, utang, stok, dan penutupan', IconCheckCircle],
+  ['reconciliation', 'Impor & pencocokan', 'Impor CSV dan cocokkan mutasi', IconTaskAlt],
+  ['journals', 'Jurnal', 'Periksa dan kelola jurnal', IconReceipt],
+]
 
 function Ledger({ bookkeeping, agentPaused, agentRunning, onAgentRun, onChanged, onCreateContent }) {
+  const [section, setSection] = useState('transactions')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [editingJournal, setEditingJournal] = useState(null)
@@ -150,49 +160,51 @@ function Ledger({ bookkeeping, agentPaused, agentRunning, onAgentRun, onChanged,
       </header>
 
       <DashNote text={note} tone={note ? 'error' : 'info'} />
-      <BookkeepingAgent state={state} onChanged={onChanged} />
       {busy && <DashSpinner label="Memproses pembukuan…" />}
-
-      <BookkeepingFoundation accounts={state.accounts ?? []} transactions={state.transactions ?? []} onChanged={onChanged} />
-      <SubledgerPanel accounts={state.accounts ?? []} onChanged={onChanged} />
-      <ReconciliationPanel state={state} onChanged={onChanged} />
+      <nav aria-label="Bagian Transaksi dan Jurnal" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {ledgerSections.map(([key, label, description, Icon]) => <button key={key} type="button"
+          aria-pressed={section === key} onClick={() => setSection(key)}
+          className={`flex min-w-0 items-center gap-3 rounded-sl-md border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-sl-primary ${section === key ? 'border-sl-primary/50 bg-sl-dawn/55' : 'border-sl-border bg-sl-surface hover:bg-sl-neutral/50'}`}>
+          <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${section === key ? 'bg-sl-surface text-sl-primary' : 'bg-sl-dawn text-sl-primary'}`}><Icon className="h-5 w-5" /></span>
+          <span className="min-w-0"><span className="block font-sl-display text-sl-label font-bold text-sl-on-surface">{label}</span>
+            <span className="mt-0.5 block font-sl-body text-[12px] text-sl-muted">{description}</span></span>
+        </button>)}
+      </nav>
+      <div hidden={section !== 'transactions'}>
+        <BookkeepingFoundation accounts={state.accounts ?? []} transactions={state.transactions ?? []} onChanged={onChanged} />
+      </div>
+      <div hidden={section !== 'subledger'}>
+        <SubledgerPanel accounts={state.accounts ?? []} onChanged={onChanged} />
+      </div>
+      <div hidden={section !== 'reconciliation'}>
+        <ReconciliationPanel state={state} onChanged={onChanged} />
+      </div>
+      <div hidden={section !== 'journals'} className="space-y-5">
 
       {/* Ringkasan Rekonsiliasi */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="rounded-sl-lg border border-sl-border bg-sl-surface p-4">
-          <p className="font-sl-body text-sl-label text-sl-muted">Mutasi Bank</p>
-          <p className="mt-1 font-sl-number text-[24px] font-semibold text-sl-on-surface tabular-nums">
-            {summary.mutation_count ?? mutations.length}
-          </p>
-        </div>
-        <div className="rounded-sl-lg border border-sl-border bg-sl-surface p-4">
-          <p className="font-sl-body text-sl-label text-sl-muted">Cocok Otomatis</p>
-          <p className="mt-1 font-sl-number text-[24px] font-semibold text-sl-success tabular-nums">
-            {summary.matched_count ?? 0}
-          </p>
-        </div>
-        <div className="rounded-sl-lg border border-sl-border bg-sl-surface p-4">
-          <p className="font-sl-body text-sl-label text-sl-muted">Selisih</p>
-          <p className="mt-1 font-sl-number text-[24px] font-semibold text-sl-error tabular-nums">
-            {summary.mismatch_count ?? 0}
-          </p>
-        </div>
-        <div className="rounded-sl-lg border border-sl-border bg-sl-surface p-4">
-          <p className="font-sl-body text-sl-label text-sl-muted">Belum Dikategorikan</p>
-          <p className="mt-1 font-sl-number text-[24px] font-semibold text-sl-on-warning tabular-nums">
-            {summary.uncategorized_count ?? 0}
-          </p>
-        </div>
+      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+        {[
+          ['Mutasi Bank', summary.mutation_count ?? mutations.length, 'Mutasi tercatat', IconReceipt, 'bg-sl-primary/10 text-sl-primary'],
+          ['Cocok Otomatis', summary.matched_count ?? 0, 'Berhasil dicocokkan', IconCheckCircle, 'bg-sl-success/10 text-sl-success'],
+          ['Selisih', summary.mismatch_count ?? 0, 'Perlu ditinjau', IconWarning, 'bg-sl-error/10 text-sl-error'],
+          ['Belum Dikategorikan', summary.uncategorized_count ?? 0, 'Perlu kategori', IconSearch, 'bg-sl-warning/25 text-sl-on-warning'],
+        ].map(([label, value, description, Icon, tone]) => <div key={label} className="rounded-sl-lg border border-sl-border bg-sl-surface p-4 shadow-sm">
+          <div className="flex items-start justify-between gap-2">
+            <p className="font-sl-body text-sl-label font-semibold text-sl-muted">{label}</p>
+            <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${tone}`}><Icon className="h-5 w-5" /></span>
+          </div>
+          <p className="mt-2 font-sl-number text-[24px] font-bold tabular-nums text-sl-on-surface">{value}</p>
+          <p className="mt-0.5 text-[12px] text-sl-muted">{description}</p>
+        </div>)}
       </div>
 
       {/* Draf & Riwayat Jurnal */}
       <DashPanel
-        title={<span className="inline-flex items-center gap-2"><IconReceipt className="h-5 w-5 text-sl-primary" />Jurnal pembukuan</span>}
+        title={<span className="inline-flex items-center gap-2.5"><span className="grid h-10 w-10 place-items-center rounded-xl bg-sl-dawn text-sl-primary"><IconReceipt className="h-5 w-5" /></span>Jurnal pembukuan</span>}
         subtitle="Periksa akun dan keseimbangan debit kredit sebelum mengunci jurnal."
       >
         <fieldset disabled={Boolean(editingJournal)} className="min-w-0 space-y-3">
-          <DashListControls list={journalList} label="Cari jurnal" placeholder="Judul, ID, tanggal, atau akun" options={journalOptions} />
-          <DashListFooter list={journalList} />
+          <DashListControls list={journalList} label="Cari jurnal" placeholder="Judul, ID, tanggal, atau akun" options={journalOptions} variant="calendar" />
         </fieldset>
         {editingJournal && <p className="text-sl-label text-sl-muted">Simpan atau batalkan perubahan sebelum berpindah halaman jurnal.</p>}
         {journalList.total === 0 ? (
@@ -200,20 +212,27 @@ function Ledger({ bookkeeping, agentPaused, agentRunning, onAgentRun, onChanged,
         ) : (
           <div className="space-y-4">
             {journalList.visible.map((j) => (
-              <article key={j.id} className="rounded-sl-lg border border-sl-border bg-sl-neutral/40 p-4 md:p-5 space-y-4">
+              <article key={j.id} className="rounded-sl-lg border border-sl-border bg-sl-surface p-4 md:p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h3 className="font-sl-display text-sl-title font-bold text-sl-on-surface">{j.title}</h3>
                     {j.reversal_of && <p className="text-[12px] text-sl-muted">Pembalikan jurnal #{j.reversal_of}</p>}
                     <p className="font-sl-number text-sl-label text-sl-muted mt-0.5 tabular-nums">
-                      #{j.id} · {j.entry_date} · Debit {rupiah(j.total_debit)} · Kredit {rupiah(j.total_credit)}
+                      #{j.id} · {j.entry_date}
                     </p>
                   </div>
                   <DashStatusBadge status={j.status} />
                 </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {[['Debit', j.total_debit], ['Kredit', j.total_credit]].map(([label, amount]) =>
+                    <div key={label} className="rounded-sl-md border border-sl-border bg-sl-neutral/30 px-3 py-2">
+                      <p className="text-[12px] text-sl-muted">{label}</p>
+                      <p className="font-sl-number font-semibold text-sl-on-surface">{rupiah(amount)}</p>
+                    </div>)}
+                </div>
 
                 {editingJournal?.id === j.id ? (
-                  <form onSubmit={handleSaveJournalEdit} className="space-y-3">
+                  <form onSubmit={handleSaveJournalEdit} className="ledger-form space-y-3 rounded-sl-md bg-sl-neutral/30 p-3">
                     <label className="block">Judul jurnal<input required
                       value={editingJournal.title}
                       onChange={(e) => setEditingJournal({ ...editingJournal, title: e.target.value })}
@@ -344,7 +363,7 @@ function Ledger({ bookkeeping, agentPaused, agentRunning, onAgentRun, onChanged,
             ))}
           </div>
         )}
-        {journalList.total > 8 && <fieldset disabled={Boolean(editingJournal)}><DashListFooter list={journalList} /></fieldset>}
+        {journalList.total > 8 && <fieldset disabled={Boolean(editingJournal)}><DashListFooter list={journalList} variant="calendar" plain /></fieldset>}
       </DashPanel>
 
       {/* Rekomendasi Promosi dari Penjualan */}
@@ -373,7 +392,9 @@ function Ledger({ bookkeeping, agentPaused, agentRunning, onAgentRun, onChanged,
           </div>
         </DashPanel>
       )}
+      </div>
 
+      <BookkeepingAgent state={state} onChanged={onChanged} />
       <DashConfirm
         open={discardEdit} title="Buang perubahan jurnal?" message="Perubahan yang belum disimpan akan hilang."
         confirmLabel="Buang perubahan" danger onCancel={() => setDiscardEdit(false)}

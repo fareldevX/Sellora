@@ -23,6 +23,9 @@ export const dashBtnDanger =
   `${dashBtnBase} bg-sl-surface text-sl-error border border-sl-error/35 hover:bg-sl-error/10`
 
 const STATUS_BADGES = {
+  valid: { label: 'Valid', cls: 'bg-sl-success/10 text-sl-success' },
+  review: { label: 'Perlu diperiksa', cls: 'bg-sl-warning/25 text-sl-on-warning' },
+  duplicate: { label: 'Duplikat', cls: 'bg-sl-warning/25 text-sl-on-warning' },
   draft: { label: 'Menunggu', cls: 'bg-sl-warning text-sl-on-warning' },
   approved: { label: 'Disetujui', cls: 'bg-sl-dawn text-sl-on-surface border border-sl-primary/30' },
   scheduled: { label: 'Terjadwal', cls: 'bg-sl-agent/12 text-sl-agent border border-sl-agent/25' },

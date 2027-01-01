@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../lib/api.js'
 import { toast } from '../../lib/toast.js'
-import { Link } from '../router.jsx'
+import SettingsNavigation, { SettingsSectionHeading, SettingsField } from './ui/SettingsNavigation.jsx'
+import { IconExternal, IconTaskAlt, IconReceipt } from './ui/DashIcons.jsx'
 import { DashNote, DashPanel, dashBtnDanger, dashBtnPrimary, dashInput } from './ui/DashPrimitives.jsx'
 
 function Accounts() {
@@ -66,26 +67,16 @@ function Accounts() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap gap-2">
-        <Link
-          href="/dashboard/profile"
-          className="rounded-full px-4 py-2 min-h-[44px] inline-flex items-center font-sl-body text-sl-label font-semibold bg-sl-surface text-sl-muted border border-sl-border hover:text-sl-on-surface"
-        >
-          Profil Toko
-        </Link>
-        <Link
-          href="/dashboard/accounts"
-          className="rounded-full px-4 py-2 min-h-[44px] inline-flex items-center font-sl-body text-sl-label font-semibold bg-sl-dawn/70 text-sl-on-surface border border-sl-primary/40"
-        >
-          Akun Medsos
-        </Link>
-      </div>
+      <SettingsNavigation current="accounts" />
 
       <DashNote text={note} tone={note.includes('gagal') ? 'error' : 'info'} />
 
-      <DashPanel title="Akun Media Sosial" subtitle={`Driver publikasi aktif: ${driver}`}>
+      <DashPanel title={<span className="inline-flex items-center gap-2.5"><span className="grid h-10 w-10 place-items-center rounded-xl bg-sl-dawn text-sl-primary"><IconTaskAlt className="h-5 w-5" /></span>Akun Media Sosial</span>} subtitle={`Driver publikasi aktif: ${driver}`}>
         {accounts.length === 0 ? (
-          <p className="font-sl-body text-sl-body text-sl-muted">Belum ada akun media sosial terhubung.</p>
+          <div className="rounded-sl-md border border-dashed border-sl-border bg-sl-neutral/25 p-4">
+            <p className="font-semibold text-sl-on-surface">Belum ada akun terhubung</p>
+            <p className="mt-1 text-sl-label text-sl-muted">Gunakan form di bawah untuk menambahkan akun media sosial.</p>
+          </div>
         ) : (
           <ul className="space-y-2.5">
             {accounts.map((account) => (
@@ -113,16 +104,21 @@ function Accounts() {
         </p>
       </DashPanel>
 
-      <DashPanel title="Tambah Akun Medsos">
-        <form onSubmit={addAccount} className="grid gap-3 sm:grid-cols-2">
-          <select name="platform" className={dashInput} defaultValue="instagram" aria-label="Platform">
+      <DashPanel title={<span className="inline-flex items-center gap-2.5"><span className="grid h-10 w-10 place-items-center rounded-xl bg-sl-agent/10 text-sl-agent"><IconExternal className="h-5 w-5" /></span>Tambah Akun Medsos</span>} subtitle="Isi informasi akun yang ingin ditambahkan.">
+        <form onSubmit={addAccount} className="space-y-4">
+          <section className="space-y-4 rounded-sl-lg border border-sl-border p-4 sm:p-5">
+          <SettingsSectionHeading icon={IconReceipt} title="Informasi akun" description="Pilih platform dan isi nama akun toko." />
+          <div className="grid gap-4 sm:grid-cols-2">
+          <SettingsField label="Platform"><select name="platform" className={dashInput} defaultValue="instagram">
             <option value="instagram">instagram</option>
             <option value="facebook">facebook</option>
-          </select>
-          <input name="account_name" required placeholder="@usaha" className={dashInput} />
-          <input name="external_id" placeholder="ID akun (opsional)" className={dashInput} />
-          <input name="access_token" placeholder="Access token (opsional, mock)" className={dashInput} />
-          <div className="sm:col-span-2">
+          </select></SettingsField>
+          <SettingsField label="Nama akun"><input name="account_name" required placeholder="@usaha" className={dashInput} /></SettingsField>
+          <SettingsField label="ID akun (opsional)"><input name="external_id" placeholder="ID akun" className={dashInput} /></SettingsField>
+          <SettingsField label="Access token (opsional, mock)"><input name="access_token" placeholder="Access token" className={dashInput} /></SettingsField>
+          </div>
+          </section>
+          <div className="flex justify-end border-t border-sl-border pt-4">
             <button disabled={busy} className={dashBtnPrimary}>
               Simpan akun
             </button>

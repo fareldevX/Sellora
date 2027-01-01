@@ -4,6 +4,7 @@ import { toast } from '../../lib/toast.js'
 import { DashConfirm, DashPanel, DashStatusBadge, dashBtnGhost, dashBtnPrimary, dashInput } from './ui/DashPrimitives.jsx'
 import { useDashList } from './ui/useDashList.js'
 import { DashListControls, DashListFooter, DashListEmpty } from './ui/DashListControls.jsx'
+import { IconReceipt } from './ui/DashIcons.jsx'
 
 const types = [
   ['sale_cash', 'Penjualan tunai', '1101', '4101'],
@@ -107,15 +108,18 @@ export default function BookkeepingFoundation({ accounts = [], transactions = []
     } catch (err) { setError(err.message); toast(err.message, 'error') }
     finally { setBusy(false) }
   }
-  return <DashPanel title="Pembukuan manual" subtitle="Catat transaksi umum dengan pasangan debit dan kredit. Untuk piutang, utang, persediaan dan retur, gunakan Subbuku & periode.">
+  return <DashPanel title={<span className="inline-flex items-center gap-2.5"><span className="grid h-10 w-10 place-items-center rounded-xl bg-sl-dawn text-sl-primary"><IconReceipt className="h-5 w-5" /></span>Pembukuan manual</span>} subtitle="Catat transaksi umum dengan pasangan debit dan kredit. Untuk piutang, utang, persediaan dan retur, gunakan Subbuku & periode.">
     <div className="flex flex-wrap gap-2" aria-label="Bagian pembukuan">
       {[['transactions', 'Transaksi'], ['accounts', 'Daftar akun']].map(([key, label]) =>
         <button key={key} type="button" aria-pressed={tab === key} onClick={() => { setTab(key); setError('') }} className={tab === key ? dashBtnPrimary : dashBtnGhost}>{label}</button>)}
     </div>
     {error && <p role="alert" className="rounded-sl-md bg-sl-error/10 p-3 text-sl-error">{error}</p>}
     {tab === 'transactions' ? <>
-      <div><button type="button" className={dashBtnPrimary} disabled={busy || !active.length} onClick={openForm}>Tambah transaksi</button></div>
-      {showForm && <form onSubmit={e => { e.preventDefault(); setConfirmSave(true) }} className="grid gap-3 rounded-sl-md border border-sl-border p-4 sm:grid-cols-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-sl-md border border-sl-border bg-sl-neutral/35 p-3.5">
+        <p className="max-w-lg text-sl-label text-sl-muted">Catat pemasukan, pengeluaran, atau transfer. Transaksi akan menghasilkan draf jurnal untuk diperiksa.</p>
+        <button type="button" className={dashBtnPrimary} disabled={busy || !active.length} onClick={openForm}>Tambah transaksi</button>
+      </div>
+      {showForm && <form onSubmit={e => { e.preventDefault(); setConfirmSave(true) }} className="ledger-form grid gap-4 rounded-sl-lg border border-sl-border bg-sl-surface p-4 sm:grid-cols-2 sm:p-5">
         <h3 className="font-semibold sm:col-span-2">Rincian transaksi dan pasangan akun</h3>
         <label>Jenis transaksi<select className={dashInput} value={form.type} onChange={(e) => chooseType(e.target.value)}>{types.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         <label>Tanggal (WIB)<input className={dashInput} type="date" required value={form.tx_date} onChange={(e) => update('tx_date', e.target.value)} /></label>
@@ -127,27 +131,28 @@ export default function BookkeepingFoundation({ accounts = [], transactions = []
         <label>Referensi (opsional)<input className={dashInput} maxLength={120} value={form.reference} onChange={(e) => update('reference', e.target.value)} /></label>
         <label>URL bukti (opsional)<input className={dashInput} type="url" value={form.evidence} onChange={(e) => update('evidence', e.target.value)} /></label>
         <p className="text-[13px] text-sl-muted sm:col-span-2">Periksa akun dan nominal. Jurnal akan masuk antrean Persetujuan.</p>
-        <div className="flex gap-2 sm:col-span-2"><button disabled={busy} className={dashBtnPrimary}>{busy ? 'Menyimpan…' : 'Simpan transaksi'}</button><button type="button" disabled={busy} onClick={() => setShowForm(false)} className={dashBtnGhost}>Tutup</button></div>
+        <div className="flex flex-wrap justify-end gap-2 border-t border-sl-border pt-3 sm:col-span-2"><button type="button" disabled={busy} onClick={() => setShowForm(false)} className={dashBtnGhost}>Tutup</button><button disabled={busy} className={dashBtnPrimary}>{busy ? 'Menyimpan…' : 'Simpan transaksi'}</button></div>
       </form>}
-      <DashListControls list={transactionList} label="Cari transaksi" placeholder="Deskripsi, referensi, atau ID" options={Object.entries(transactionStatus)} />
-      <DashListFooter list={transactionList} />
-      {transactionList.total ? <ul className="divide-y divide-sl-border">{transactionList.visible.map((t) => <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+      <DashListControls list={transactionList} label="Cari transaksi" placeholder="Deskripsi, referensi, atau ID" options={Object.entries(transactionStatus)} variant="calendar" />
+      {transactionList.total ? <ul className="grid gap-2">{transactionList.visible.map((t) => <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-sl-md border border-sl-border bg-sl-surface p-3.5">
         <div><p className="font-semibold text-sl-on-surface">{t.description}</p><p className="text-[13px] text-sl-muted">{t.tx_date} · {types.find(([key]) => key === t.type)?.[1] ?? t.type} · {transactionStatus[t.status]}</p></div>
         <div className="flex flex-wrap items-center gap-2"><span className="font-sl-number font-semibold">{rupiah(t.amount)}</span><DashStatusBadge status={t.status} /></div>
       </li>)}</ul> : <DashListEmpty list={transactionList}>Belum ada transaksi.</DashListEmpty>}
-      {transactionList.pages > 1 && <DashListFooter list={transactionList} />}
+      {transactionList.pages > 1 && <DashListFooter list={transactionList} variant="calendar" plain />}
     </> : <>
-      <div><button type="button" className={dashBtnPrimary} onClick={() => setShowAccountForm(true)}>Tambah akun</button></div>
-      {showAccountForm && <form onSubmit={createAccount} className="grid gap-3 sm:grid-cols-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-sl-md border border-sl-border bg-sl-neutral/35 p-3.5">
+        <p className="text-sl-label text-sl-muted">Pilih Buku besar untuk melihat riwayat saldo akun.</p>
+        <button type="button" className={dashBtnPrimary} onClick={() => setShowAccountForm(true)}>Tambah akun</button>
+      </div>
+      {showAccountForm && <form onSubmit={createAccount} className="ledger-form grid gap-4 rounded-sl-lg border border-sl-border bg-sl-surface p-4 sm:grid-cols-3 sm:p-5">
         <label>Kode<input required maxLength={24} className={dashInput} value={account.code} onChange={(e) => setAccount({ ...account, code: e.target.value })} /></label>
         <label>Nama akun<input required maxLength={120} className={dashInput} value={account.name} onChange={(e) => setAccount({ ...account, name: e.target.value })} /></label>
         <label>Jenis<select className={dashInput} value={account.type} onChange={(e) => setAccount({ ...account, type: e.target.value })}>{Object.entries(accountTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-        <div className="flex gap-2 sm:col-span-3"><button disabled={busy} className={dashBtnPrimary}>Simpan akun</button><button type="button" onClick={() => setShowAccountForm(false)} className={dashBtnGhost}>Tutup</button></div>
+        <div className="flex flex-wrap justify-end gap-2 border-t border-sl-border pt-3 sm:col-span-3"><button type="button" onClick={() => setShowAccountForm(false)} className={dashBtnGhost}>Tutup</button><button disabled={busy} className={dashBtnPrimary}>Simpan akun</button></div>
       </form>}
-      <DashListControls list={accountList} label="Cari akun" placeholder="Kode atau nama akun" filterLabel="Keaktifan" options={[[ 'active','Aktif' ],[ 'inactive','Nonaktif' ]]} />
-      <DashListFooter list={accountList} />
+      <DashListControls list={accountList} label="Cari akun" placeholder="Kode atau nama akun" filterLabel="Keaktifan" options={[[ 'active','Aktif' ],[ 'inactive','Nonaktif' ]]} variant="calendar" />
       {!accountList.total && <DashListEmpty list={accountList} />}
-      <ul className="divide-y divide-sl-border">{accountList.visible.map((a) => <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+      <ul className="grid gap-2">{accountList.visible.map((a) => <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-sl-md border border-sl-border bg-sl-surface p-3.5">
         <div><p className="font-semibold text-sl-on-surface">{a.code} · {a.name}</p><p className="text-[13px] text-sl-muted">{accountTypes[a.type]} · {a.active ? 'Aktif' : 'Nonaktif'}</p></div>
         <span className="font-sl-number">{rupiah(a.balance)}</span>
         <div className="flex flex-wrap gap-2">
@@ -155,6 +160,7 @@ export default function BookkeepingFoundation({ accounts = [], transactions = []
           <button type="button" disabled={busy} onClick={() => setAccountTarget(a)} className={dashBtnGhost}>{a.active ? 'Nonaktifkan' : 'Aktifkan'}</button>
         </div>
       </li>)}</ul>
+      {accountList.pages > 1 && <DashListFooter list={accountList} variant="calendar" plain noun="akun" />}
       {ledgerAccount && <section className="rounded-sl-md border border-sl-border p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Buku besar {ledgerAccount.code} · {ledgerAccount.name}</h3><button type="button" onClick={() => setLedgerAccount(null)} className={dashBtnGhost}>Tutup</button></div>
         {ledgerRows.length ? <div className="overflow-x-auto"><table className="w-full text-left text-[13px]"><thead><tr>{['Tanggal', 'Jurnal', 'Debit', 'Kredit', 'Saldo'].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead>

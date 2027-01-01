@@ -17,6 +17,7 @@ import (
 
 // mountAdmin mendaftarkan semua endpoint dashboard (butuh token login).
 func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
+	mountBookkeeping(g.Group("/bookkeeping"), svc)
 	g.Get("/overview", func(c *fiber.Ctx) error {
 		overview, err := svc.Overview(businessID(c))
 		if err != nil {
@@ -123,16 +124,18 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 
 	g.Post("/products/import", func(c *fiber.Ctx) error {
 		var in struct {
-			CSV string `json:"csv"`
+			CSV            string `json:"csv"`
+			SkipDuplicates *bool  `json:"skip_duplicates"`
 		}
 		if err := c.BodyParser(&in); err != nil {
 			return fiber.NewError(fiber.StatusBadRequest, "body JSON tidak valid")
 		}
-		products, err := svc.ImportProductsCSV(businessID(c), in.CSV)
+		skipDuplicates := in.SkipDuplicates == nil || *in.SkipDuplicates
+		products, skipped, err := svc.ImportProductsCSVWithOptions(businessID(c), in.CSV, skipDuplicates)
 		if err != nil {
 			return err
 		}
-		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": products})
+		return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": fiber.Map{"products": products, "skipped_duplicates": skipped}})
 	})
 
 	g.Post("/ocr/menu", func(c *fiber.Ctx) error {
@@ -383,6 +386,27 @@ func mountAdmin(g fiber.Router, svc *service.Service, cfg config.Config) {
 			return err
 		}
 		return c.JSON(fiber.Map{"data": updated})
+	})
+
+	g.Post("/posts/:id/render-preview", func(c *fiber.Ctx) error {
+		post, err := ownPost(c, svc)
+		if err != nil {
+			return err
+		}
+		var in struct {
+			TemplateCode string `json:"template_code"`
+			Badge        string `json:"badge"`
+			Headline     string `json:"headline"`
+			SubHeadline  string `json:"subheadline"`
+		}
+		if err := c.BodyParser(&in); err != nil {
+			return service.ErrInvalid
+		}
+		preview, err := svc.PreviewExistingPoster(c.Context(), post.ID, in.TemplateCode, in.Badge, in.Headline, in.SubHeadline)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"data": preview})
 	})
 
 	// --- akun medsos ---

@@ -10,14 +10,15 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"sellora/api/internal/ai"
+	"sellora/api/internal/aivault"
 	"sellora/api/internal/config"
 	"sellora/api/internal/models"
-	"sellora/api/internal/aivault"
 	"sellora/api/internal/render"
 	"sellora/api/internal/social"
 	"sellora/api/internal/store"
@@ -25,8 +26,8 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("data tidak ditemukan")
-	ErrInvalid  = errors.New("input tidak valid")
+	ErrNotFound  = errors.New("data tidak ditemukan")
+	ErrInvalid   = errors.New("input tidak valid")
 	ErrForbidden = errors.New("akses ditolak")
 )
 
@@ -51,9 +52,9 @@ func New(cfg config.Config, st *store.Store, logger *log.Logger) *Service {
 		cfg.WAMode = "live"
 	}
 	s := &Service{
-		Cfg:       cfg,
-		Store:     st,
-		Renderer:  render.New(cfg.MediaProvider),
+		Cfg:      cfg,
+		Store:    st,
+		Renderer: render.New(cfg.MediaProvider),
 		Publisher: social.New(social.Config{
 			Mode:          cfg.PublishMode,
 			LatencyMS:     cfg.PublishLatencyMS,
@@ -69,7 +70,7 @@ func New(cfg config.Config, st *store.Store, logger *log.Logger) *Service {
 			GraphVersion: cfg.WAGraphVer,
 			Logger:       logger,
 		}),
-		Logger:    logger,
+		Logger: logger,
 	}
 	// AI gateway baca provider/key/routing dari DB (fallback .env lalu Mock).
 	s.AI = newAIGateway(s)
@@ -450,7 +451,7 @@ func (s *Service) GenerateSchedule(businessID int64, days int, platform, templat
 
 	ctx := context.Background()
 	out := []models.Post{}
-	start := time.Now().AddDate(0, 0, 1)
+	start := time.Now().In(jakartaZone()).AddDate(0, 0, 1)
 
 	// Satu panggilan LLM untuk seluruh rentang (structured output: array day_offset 0..6).
 	drafts, err := s.AI.Plan(ctx, ai.Request{
@@ -482,7 +483,7 @@ func (s *Service) GenerateSchedule(businessID int64, days int, platform, templat
 		}
 
 		slot := slotTime(draft.PostTime)
-		planned := time.Date(day.Year(), day.Month(), day.Day(), slot.Hour(), slot.Minute(), 0, 0, time.Local).
+		planned := time.Date(day.Year(), day.Month(), day.Day(), slot.Hour(), slot.Minute(), 0, 0, jakartaZone()).
 			UTC().Format(time.RFC3339)
 
 		ts := now()
@@ -551,7 +552,7 @@ func (s *Service) renderPoster(ctx context.Context, post models.Post, tpl models
 	if strings.Contains(post.Hook+post.VisualText, "Rp") {
 		price = ""
 	}
-	rel := fmt.Sprintf("posters/post-%d.png", post.ID)
+	rel := fmt.Sprintf("posters/post-%d-%s.png", post.ID, randomName())
 	err = s.Renderer.Render(ctx, render.Request{
 		TemplateCode: tpl.Code,
 		Layout:       tpl.Layout,
@@ -567,6 +568,7 @@ func (s *Service) renderPoster(ctx context.Context, post models.Post, tpl models
 		BrandColor:   business.BrandColor,
 	}, filepath.Join(s.Cfg.DataDir, filepath.FromSlash(rel)))
 	if err != nil {
+		_ = os.Remove(filepath.Join(s.Cfg.DataDir, filepath.FromSlash(rel)))
 		return "", err
 	}
 	return rel, nil
@@ -582,8 +584,22 @@ func slotTime(value string) time.Time {
 }
 
 func (s *Service) updatePoster(postID int64, rel string) error {
-	_, err := s.Store.DB.Exec(`UPDATE content_posts SET poster_path = ?, rendered_poster_url = ?, updated_at = ? WHERE id = ?`,
+	current, err := s.GetPost(postID)
+	if err != nil {
+		_ = os.Remove(filepath.Join(s.Cfg.DataDir, filepath.FromSlash(rel)))
+		return err
+	}
+	_, err = s.Store.DB.Exec(`UPDATE content_posts SET poster_path = ?, rendered_poster_url = ?, updated_at = ? WHERE id = ?`,
 		rel, s.mediaURL(rel), now(), postID)
+	if err != nil {
+		if rel != current.PosterPath {
+			_ = os.Remove(filepath.Join(s.Cfg.DataDir, filepath.FromSlash(rel)))
+		}
+		return err
+	}
+	if current.PosterPath != "" && current.PosterPath != rel {
+		_ = os.Remove(filepath.Join(s.Cfg.DataDir, filepath.FromSlash(current.PosterPath)))
+	}
 	return err
 }
 
@@ -696,27 +712,38 @@ func (s *Service) SchedulePost(postID int64, scheduledAt time.Time, actor, note 
 	if err != nil {
 		return models.Post{}, err
 	}
-	if post.Status != models.StatusApproved {
-		return models.Post{}, fmt.Errorf("%w: hanya post approved yang bisa dijadwalkan (status: %s)", ErrInvalid, post.Status)
+	if post.Status != models.StatusApproved && post.Status != models.StatusScheduled {
+		return models.Post{}, fmt.Errorf("%w: hanya post approved atau scheduled yang bisa dijadwalkan ulang (status: %s)", ErrInvalid, post.Status)
 	}
 	if err := s.validateReady(post); err != nil {
 		return models.Post{}, err
 	}
 	when := ""
 	if scheduledAt.IsZero() {
+		if post.Status == models.StatusScheduled {
+			return models.Post{}, fmt.Errorf("%w: jadwal baru wajib diisi untuk menjadwalkan ulang", ErrInvalid)
+		}
 		// Tanpa jam baru: pakai slot hasil rencana AI (hari_ke + jam_posting).
 		if strings.TrimSpace(post.ScheduledAt) == "" {
 			return models.Post{}, fmt.Errorf("%w: scheduled_at wajib diisi (post belum punya jadwal, pilih tanggal & jam dulu)", ErrInvalid)
 		}
 		when = post.ScheduledAt
 	} else {
+		if !scheduledAt.After(time.Now()) {
+			return models.Post{}, fmt.Errorf("%w: jadwal harus berada di masa depan", ErrInvalid)
+		}
 		when = scheduledAt.UTC().Format(time.RFC3339)
+	}
+	parsedWhen, err := time.Parse(time.RFC3339, when)
+	if err != nil || !parsedWhen.After(time.Now()) {
+		return models.Post{}, fmt.Errorf("%w: jadwal harus berada di masa depan", ErrInvalid)
 	}
 	if _, err := s.Store.DB.Exec(`UPDATE content_posts SET status = ?, scheduled_at = ?, updated_at = ? WHERE id = ?`,
 		models.StatusScheduled, when, now(), postID); err != nil {
 		return models.Post{}, err
 	}
-	if err := s.addLog(postID, actorOr(actor), models.StatusApproved, models.StatusScheduled, note); err != nil {
+	from := post.Status
+	if err := s.addLog(postID, actorOr(actor), from, models.StatusScheduled, note); err != nil {
 		return models.Post{}, err
 	}
 	return s.GetPost(postID)

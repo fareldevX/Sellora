@@ -14,18 +14,18 @@ import (
 
 // Overview adalah ringkasan untuk halaman /dashboard.
 type Overview struct {
-	TotalMenus     int                   `json:"total_menus"`
-	AvailableMenus int                   `json:"available_menus"`
-	MenusWithPhoto int                   `json:"menus_with_photo"`
-	DraftCount     int                   `json:"draft_count"`
-	TodaySchedule  int                   `json:"today_schedule"`
-	PostedCount    int                   `json:"posted_count"`
+	TotalMenus     int                    `json:"total_menus"`
+	AvailableMenus int                    `json:"available_menus"`
+	MenusWithPhoto int                    `json:"menus_with_photo"`
+	DraftCount     int                    `json:"draft_count"`
+	TodaySchedule  int                    `json:"today_schedule"`
+	PostedCount    int                    `json:"posted_count"`
 	Accounts       []models.SocialAccount `json:"accounts"`
-	Driver         string                `json:"social_driver"`
-	AIUsed         int                   `json:"ai_used"`
-	AIQuota        int                   `json:"ai_quota"`
-	AILeft         int                   `json:"ai_left"`
-	AIMode         string                `json:"ai_mode"`
+	Driver         string                 `json:"social_driver"`
+	AIUsed         int                    `json:"ai_used"`
+	AIQuota        int                    `json:"ai_quota"`
+	AILeft         int                    `json:"ai_left"`
+	AIMode         string                 `json:"ai_mode"`
 }
 
 func (s *Service) Overview(businessID int64) (Overview, error) {
@@ -93,6 +93,10 @@ func (s *Service) DeleteSocialAccount(businessID, id int64) error {
 
 // GenerateFromProduct membuat 1 draf konten (AI + poster) dari satu menu.
 func (s *Service) GenerateFromProduct(ctx context.Context, businessID, productID int64, actor string) (models.Post, error) {
+	return s.generateFromProduct(ctx, businessID, productID, actor, "")
+}
+
+func (s *Service) generateFromProduct(ctx context.Context, businessID, productID int64, actor, promotionDay string) (models.Post, error) {
 	if err := s.requireVerified(businessID); err != nil {
 		return models.Post{}, err
 	}
@@ -106,6 +110,9 @@ func (s *Service) GenerateFromProduct(ctx context.Context, businessID, productID
 	}
 	if product.BusinessID != businessID {
 		return models.Post{}, ErrNotFound
+	}
+	if !product.Available || product.ReviewStatus != "approved" {
+		return models.Post{}, fmt.Errorf("%w: menu belum tersedia untuk promosi", ErrInvalid)
 	}
 	tpl, err := s.templateByCode("")
 	if err != nil {
@@ -121,10 +128,6 @@ func (s *Service) GenerateFromProduct(ctx context.Context, businessID, productID
 		return models.Post{}, err
 	}
 
-	products, err := s.ListProducts(businessID)
-	if err != nil {
-		return models.Post{}, err
-	}
 	jakarta := jakartaZone()
 	nowLocal := time.Now().In(jakarta)
 	slotDay := nowLocal.AddDate(0, 0, dayIndex)
@@ -135,7 +138,7 @@ func (s *Service) GenerateFromProduct(ctx context.Context, businessID, productID
 		City:         business.City,
 		Tone:         business.Tone,
 		Unique:       business.Description,
-		Products:     productRefs(products),
+		Products:     productRefs([]models.Product{product}),
 		Day:          slotDay,
 		DayIndex:     dayIndex,
 	})
@@ -150,7 +153,12 @@ func (s *Service) GenerateFromProduct(ctx context.Context, businessID, productID
 	scheduledAt := time.Date(slotDay.Year(), slotDay.Month(), slotDay.Day(), slot.Hour(), slot.Minute(), 0, 0, jakarta).
 		UTC().Format(time.RFC3339)
 	ts := now()
-	res, err := s.Store.DB.Exec(`INSERT INTO content_posts
+	tx, err := s.Store.DB.Begin()
+	if err != nil {
+		return models.Post{}, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO content_posts
 		(business_id, product_id, template_id, platform, hook, caption, hashtags, local_moment, day_index,
 		 post_time, content_type, visual_text, badge_text, scheduled_at, status, created_at, updated_at)
 		VALUES (?, ?, ?, 'instagram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -161,6 +169,15 @@ func (s *Service) GenerateFromProduct(ctx context.Context, businessID, productID
 	}
 	postID, err := res.LastInsertId()
 	if err != nil {
+		return models.Post{}, err
+	}
+	if promotionDay != "" {
+		if _, err = tx.Exec(`UPDATE bookkeeping_promotion_requests SET post_id=? WHERE business_id=? AND product_id=? AND request_day=? AND post_id IS NULL`,
+			postID, businessID, productID, promotionDay); err != nil {
+			return models.Post{}, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
 		return models.Post{}, err
 	}
 	post, err := s.GetPost(postID)
@@ -249,7 +266,9 @@ func (s *Service) UpdateProduct(id int64, in models.Product) (models.Product, er
 		return models.Product{}, fmt.Errorf("%w: price tidak boleh negatif", ErrInvalid)
 	}
 	photo := in.PhotoPath
-	if photo == "" {
+	if in.ClearPhoto {
+		photo = ""
+	} else if photo == "" {
 		photo = current.PhotoPath
 	}
 	available := 0
@@ -292,6 +311,7 @@ func (s *Service) UpdatePost(id int64, in PostEdit) (models.Post, error) {
 	if err != nil {
 		return models.Post{}, err
 	}
+	original := post
 	if post.Status == models.StatusPosted || post.Status == models.StatusArchived {
 		return models.Post{}, fmt.Errorf("%w: post berstatus %s tidak bisa diedit", ErrInvalid, post.Status)
 	}
@@ -314,7 +334,9 @@ func (s *Service) UpdatePost(id int64, in PostEdit) (models.Post, error) {
 			return models.Post{}, fmt.Errorf("%w: jam harus format HH:MM", ErrInvalid)
 		}
 		post.PostTime = slot
-		when = rescheduleSameDay(post.ScheduledAt, slot)
+		if post.Status != models.StatusScheduled {
+			when = rescheduleSameDay(post.ScheduledAt, slot)
+		}
 	}
 	show := 0
 	if in.ShowOnDirectory != nil {
@@ -325,11 +347,41 @@ func (s *Service) UpdatePost(id int64, in PostEdit) (models.Post, error) {
 		show = 1
 	}
 
+	posterChanged := post.Hook != original.Hook || post.Hashtags != original.Hashtags || post.VisualText != original.VisualText
+	posterPath := original.PosterPath
+	if posterChanged {
+		var tpl models.Template
+		if post.TemplateID == nil {
+			tpl, err = s.templateByCode("")
+		} else {
+			err = s.Store.DB.QueryRow(`SELECT id, code, name, layout, bg_color, text_color FROM content_templates WHERE id = ?`, *post.TemplateID).
+				Scan(&tpl.ID, &tpl.Code, &tpl.Name, &tpl.Layout, &tpl.BgColor, &tpl.TextColor)
+		}
+		if err != nil {
+			return models.Post{}, fmt.Errorf("tidak dapat menyiapkan template poster: %w", err)
+		}
+		posterPath, err = s.renderPoster(context.Background(), post, tpl)
+		if err != nil {
+			return models.Post{}, fmt.Errorf("poster belum berhasil diperbarui; perubahan konten belum disimpan. Coba simpan kembali: %w", err)
+		}
+	}
+
+	renderedURL := original.RenderedPosterURL
+	if posterChanged {
+		renderedURL = s.mediaURL(posterPath)
+	}
+
 	_, err = s.Store.DB.Exec(`UPDATE content_posts SET hook = ?, caption = ?, hashtags = ?, visual_text = ?,
-		post_time = ?, scheduled_at = ?, show_on_directory = ?, updated_at = ? WHERE id = ?`,
-		post.Hook, post.Caption, post.Hashtags, post.VisualText, post.PostTime, when, show, now(), id)
+		post_time = ?, scheduled_at = ?, show_on_directory = ?, poster_path = ?, rendered_poster_url = ?, updated_at = ? WHERE id = ?`,
+		post.Hook, post.Caption, post.Hashtags, post.VisualText, post.PostTime, when, show, posterPath, renderedURL, now(), id)
 	if err != nil {
+		if posterChanged && posterPath != original.PosterPath {
+			_ = os.Remove(filepath.Join(s.Cfg.DataDir, filepath.FromSlash(posterPath)))
+		}
 		return models.Post{}, err
+	}
+	if posterChanged && original.PosterPath != "" && original.PosterPath != posterPath {
+		_ = os.Remove(filepath.Join(s.Cfg.DataDir, filepath.FromSlash(original.PosterPath)))
 	}
 	return s.GetPost(id)
 }
@@ -460,38 +512,91 @@ func (s *Service) RejectPost(postID int64, actor, note string) (models.Post, err
 	return s.GetPost(postID)
 }
 
-// RenderPoster mengubah template/badge poster lalu menggambar ulang.
+func posterEditable(status string) bool {
+	switch status {
+	case models.StatusDraft, models.StatusApproved, models.StatusScheduled, models.StatusFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Service) preparePosterEdit(ctx context.Context, post models.Post, templateCode, badge, headline, subheadline string) (models.Post, string, error) {
+	if !posterEditable(post.Status) {
+		return models.Post{}, "", fmt.Errorf("%w: poster konten berstatus %s tidak bisa diedit", ErrInvalid, post.Status)
+	}
+	var tpl models.Template
+	var err error
+	if strings.TrimSpace(templateCode) != "" {
+		tpl, err = s.templateByCode(templateCode)
+	} else if post.TemplateID != nil {
+		err = s.Store.DB.QueryRow(`SELECT id, code, name, layout, bg_color, text_color FROM content_templates WHERE id = ?`, *post.TemplateID).
+			Scan(&tpl.ID, &tpl.Code, &tpl.Name, &tpl.Layout, &tpl.BgColor, &tpl.TextColor)
+	} else {
+		tpl, err = s.templateByCode("")
+	}
+	if err != nil {
+		return models.Post{}, "", err
+	}
+	post.BadgeText = strings.TrimSpace(badge)
+	post.Hook = strings.TrimSpace(headline)
+	post.VisualText = strings.TrimSpace(subheadline)
+	post.TemplateID = &tpl.ID
+	rel, err := s.renderPoster(ctx, post, tpl)
+	if err != nil {
+		return models.Post{}, "", err
+	}
+	post.PosterPath = rel
+	post.PosterURL = s.mediaURL(rel)
+	return post, rel, nil
+}
+
+// PreviewExistingPoster merender perubahan ke file preview tanpa mengubah poster aktif.
+func (s *Service) PreviewExistingPoster(ctx context.Context, postID int64, templateCode, badge, headline, subheadline string) (models.Post, error) {
+	post, err := s.GetPost(postID)
+	if err != nil {
+		return models.Post{}, err
+	}
+	preview, _, err := s.preparePosterEdit(ctx, post, templateCode, badge, headline, subheadline)
+	if err != nil {
+		return models.Post{}, err
+	}
+	previewPath := fmt.Sprintf("posters/preview-post-%d.png", postID)
+	previewAbs := filepath.Join(s.Cfg.DataDir, filepath.FromSlash(previewPath))
+	generatedAbs := filepath.Join(s.Cfg.DataDir, filepath.FromSlash(preview.PosterPath))
+	_ = os.Remove(previewAbs)
+	if err := os.Rename(generatedAbs, previewAbs); err != nil {
+		_ = os.Remove(generatedAbs)
+		return models.Post{}, err
+	}
+	preview.PosterPath = previewPath
+	preview.PosterURL = fmt.Sprintf("%s?v=%d", s.mediaURL(previewPath), time.Now().UnixNano())
+	return preview, nil
+}
+
+// RenderPoster menerapkan poster setelah pengguna melihat preview.
 func (s *Service) RenderPoster(ctx context.Context, postID int64, templateCode, badge, headline, subheadline, actor string) (models.Post, error) {
 	post, err := s.GetPost(postID)
 	if err != nil {
 		return models.Post{}, err
 	}
-	if post.Status == models.StatusPosted {
-		return models.Post{}, fmt.Errorf("%w: poster post posted tidak bisa diubah", ErrInvalid)
-	}
-	tpl, err := s.templateByCode(templateCode)
+	oldPosterPath := post.PosterPath
+	post, rel, err := s.preparePosterEdit(ctx, post, templateCode, badge, headline, subheadline)
 	if err != nil {
 		return models.Post{}, err
 	}
-	if strings.TrimSpace(badge) != "" {
-		post.BadgeText = strings.TrimSpace(badge)
-	}
-	if strings.TrimSpace(headline) != "" {
-		post.Hook = strings.TrimSpace(headline)
-	}
-	if strings.TrimSpace(subheadline) != "" {
-		post.VisualText = strings.TrimSpace(subheadline)
-	}
-	rel, err := s.renderPoster(ctx, post, tpl)
-	if err != nil {
-		return models.Post{}, err
-	}
+	tplID := post.TemplateID
 	if _, err := s.Store.DB.Exec(`UPDATE content_posts SET hook = ?, visual_text = ?, badge_text = ?, template_id = ?,
 		poster_path = ?, rendered_poster_url = ?, updated_at = ? WHERE id = ?`,
-		post.Hook, post.VisualText, post.BadgeText, tpl.ID, rel, s.mediaURL(rel), now(), postID); err != nil {
+		post.Hook, post.VisualText, post.BadgeText, *tplID, rel, s.mediaURL(rel), now(), postID); err != nil {
+		_ = os.Remove(filepath.Join(s.Cfg.DataDir, filepath.FromSlash(rel)))
 		return models.Post{}, err
 	}
-	if err := s.addLog(postID, actorOr(actor), post.Status, post.Status, "render ulang poster: "+tpl.Code); err != nil {
+	if oldPosterPath != "" && oldPosterPath != rel {
+		_ = os.Remove(filepath.Join(s.Cfg.DataDir, filepath.FromSlash(oldPosterPath)))
+	}
+	_ = os.Remove(filepath.Join(s.Cfg.DataDir, fmt.Sprintf("posters/preview-post-%d.png", postID)))
+	if err := s.addLog(postID, actorOr(actor), post.Status, post.Status, "render ulang poster"); err != nil {
 		return models.Post{}, err
 	}
 	return s.GetPost(postID)

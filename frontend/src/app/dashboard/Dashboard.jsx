@@ -344,12 +344,12 @@ function Dashboard({ path }) {
   const agentLogs = useMemo(() => bookkeeping?.agent_logs ?? [], [bookkeeping])
   const agentStep = useMemo(() => {
     if (agentRunning) return 1
-    if (pendingJournals.length > 0 || pendingPosts.length > 0) return 2 // Menunggu Persetujuan
+    if (pendingJournals.length > 0) return 2 // Menunggu Persetujuan
     if (agentLogs[0]?.status === 'done') return 3
     if ((bookkeeping?.journals ?? []).some((j) => j.status === 'locked')) return 3 // Selesai
     if (agentLogs.length > 0) return 1
     return 0
-  }, [pendingJournals.length, pendingPosts.length, bookkeeping, agentLogs, agentRunning])
+  }, [pendingJournals.length, bookkeeping, agentLogs, agentRunning])
 
   if (checking) {
     return (
@@ -431,6 +431,7 @@ function Dashboard({ path }) {
       pendingCount={pendingCount}
       notifications={notifications}
       agentPaused={agentPaused}
+      agentRunning={agentRunning}
       onToggleAgentPause={toggleAgentPause}
       agentLogs={agentLogs}
       agentStep={agentStep}

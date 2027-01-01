@@ -1,35 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api, mediaUrl, uploadFile } from '../../lib/api.js'
 import { toast } from '../../lib/toast.js'
-import { Link } from '../router.jsx'
+import SettingsNavigation, { SettingsSectionHeading, SettingsField } from './ui/SettingsNavigation.jsx'
+import { IconStore, IconMapPin, IconPalette, IconExternal } from './ui/DashIcons.jsx'
 import { DashNote, DashPanel, dashBtnPrimary, dashInput } from './ui/DashPrimitives.jsx'
-
-function SettingsSubNav({ current }) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      <Link
-        href="/dashboard/profile"
-        className={`rounded-full px-4 py-2 min-h-[44px] inline-flex items-center font-sl-body text-sl-label font-semibold transition-colors ${
-          current === 'profile'
-            ? 'bg-sl-dawn/70 text-sl-on-surface border border-sl-primary/40'
-            : 'bg-sl-surface text-sl-muted border border-sl-border hover:text-sl-on-surface'
-        }`}
-      >
-        Profil Toko
-      </Link>
-      <Link
-        href="/dashboard/accounts"
-        className={`rounded-full px-4 py-2 min-h-[44px] inline-flex items-center font-sl-body text-sl-label font-semibold transition-colors ${
-          current === 'accounts'
-            ? 'bg-sl-dawn/70 text-sl-on-surface border border-sl-primary/40'
-            : 'bg-sl-surface text-sl-muted border border-sl-border hover:text-sl-on-surface'
-        }`}
-      >
-        Akun Medsos
-      </Link>
-    </div>
-  )
-}
 
 function Profile({ business, onSaved }) {
   const [form, setForm] = useState(null)
@@ -108,84 +82,70 @@ function Profile({ business, onSaved }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <SettingsSubNav current="profile" />
+      <SettingsNavigation current="profile" />
       <DashNote text={note} tone={note.startsWith('Simpan gagal') || note.startsWith('Upload gagal') ? 'error' : 'info'} />
 
       <DashPanel title="Profil Usaha" subtitle={`Kelola identitas publik untuk ${business?.name ?? 'toko'}`}>
-        <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
-          <label className="text-sl-body">
-            <span className="mb-1.5 block font-sl-body text-sl-label font-semibold text-sl-muted">Nama usaha</span>
-            <input value={form.name ?? ''} onChange={set('name')} required className={dashInput} />
-          </label>
-          <label className="text-sl-body">
-            <span className="mb-1.5 block font-sl-body text-sl-label font-semibold text-sl-muted">Kategori</span>
-            <input value={form.category ?? ''} onChange={set('category')} placeholder="Kuliner / Fashion / Jasa" className={dashInput} />
-          </label>
-          <label className="text-sl-body">
-            <span className="mb-1.5 block font-sl-body text-sl-label font-semibold text-sl-muted">Kota / area</span>
-            <input value={form.city ?? ''} onChange={set('city')} placeholder="Tegal" className={dashInput} />
-          </label>
-          <label className="text-sl-body">
-            <span className="mb-1.5 block font-sl-body text-sl-label font-semibold text-sl-muted">Alamat lengkap</span>
-            <input value={form.address ?? ''} onChange={set('address')} placeholder="Jl. Gajah Mada No. 12" className={dashInput} />
-          </label>
-          <label className="text-sl-body">
-            <span className="mb-1.5 block font-sl-body text-sl-label font-semibold text-sl-muted">Jam buka</span>
-            <input value={form.open_hours ?? ''} onChange={set('open_hours')} placeholder="Setiap hari 08.00 - 21.00" className={dashInput} />
-          </label>
-          <label className="text-sl-body">
-            <span className="mb-1.5 block font-sl-body text-sl-label font-semibold text-sl-muted">WhatsApp</span>
-            <input value={form.whatsapp ?? ''} onChange={set('whatsapp')} placeholder="081234567890" className={dashInput} />
-          </label>
-          <label className="text-sl-body">
-            <span className="mb-1.5 block font-sl-body text-sl-label font-semibold text-sl-muted">Tone of voice</span>
-            <select value={form.tone ?? 'santai'} onChange={set('tone')} className={dashInput}>
-              <option value="santai">santai</option>
-              <option value="ramah">ramah</option>
-              <option value="promosional">promosional</option>
-              <option value="formal">formal</option>
-            </select>
-          </label>
-          <label className="text-sl-body">
-            <span className="mb-1.5 block font-sl-body text-sl-label font-semibold text-sl-muted">Slug halaman publik</span>
-            <input value={form.slug ?? ''} onChange={set('slug')} placeholder="warung-bu-sri" className={dashInput} />
-          </label>
-          <label className="text-sl-body">
-            <span className="mb-1.5 block font-sl-body text-sl-label font-semibold text-sl-muted">Brand color</span>
-            <div className="flex gap-2 items-center">
-              <input
-                type="color"
-                value={form.brand_color ?? '#4c1d95'}
-                onChange={set('brand_color')}
-                className="h-11 w-14 rounded-sl-md border border-sl-border bg-sl-surface p-1 cursor-pointer"
-              />
-              <input value={form.brand_color ?? ''} onChange={set('brand_color')} className={dashInput} />
+        <form onSubmit={save} className="space-y-4">
+          <section className="space-y-4 rounded-sl-lg border border-sl-border p-4 sm:p-5">
+            <SettingsSectionHeading icon={IconStore} title="Identitas usaha" description="Informasi utama yang dikenali pelanggan." />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SettingsField label="Nama usaha"><input value={form.name ?? ''} onChange={set('name')} required className={dashInput} /></SettingsField>
+              <SettingsField label="Kategori"><input value={form.category ?? ''} onChange={set('category')} placeholder="Kuliner / Fashion / Jasa" className={dashInput} /></SettingsField>
+              <div className="sm:col-span-2"><SettingsField label="Deskripsi singkat"><textarea value={form.description ?? ''} onChange={set('description')} rows={3} placeholder="Ceritakan usaha Anda" className={dashInput} /></SettingsField></div>
             </div>
+          </section>
+          <section className="space-y-4 rounded-sl-lg border border-sl-border p-4 sm:p-5">
+            <SettingsSectionHeading icon={IconMapPin} title="Lokasi dan kontak" description="Bantu pelanggan menemukan dan menghubungi toko." />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SettingsField label="Kota / area"><input value={form.city ?? ''} onChange={set('city')} placeholder="Tegal" className={dashInput} /></SettingsField>
+              <SettingsField label="Alamat lengkap"><input value={form.address ?? ''} onChange={set('address')} placeholder="Jl. Gajah Mada No. 12" className={dashInput} /></SettingsField>
+              <SettingsField label="Jam buka"><input value={form.open_hours ?? ''} onChange={set('open_hours')} placeholder="Setiap hari 08.00 - 21.00" className={dashInput} /></SettingsField>
+              <SettingsField label="WhatsApp"><input value={form.whatsapp ?? ''} onChange={set('whatsapp')} placeholder="081234567890" className={dashInput} /></SettingsField>
+            </div>
+          </section>
+          <section className="space-y-4 rounded-sl-lg border border-sl-border p-4 sm:p-5">
+            <SettingsSectionHeading icon={IconPalette} title="Tampilan dan komunikasi" description="Atur identitas visual dan gaya bahasa usaha." />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SettingsField label="Gaya bahasa"><select value={form.tone ?? 'santai'} onChange={set('tone')} className={dashInput}>
+                {['santai', 'ramah', 'promosional', 'formal'].map(tone => <option key={tone} value={tone}>{tone}</option>)}
+              </select></SettingsField>
+              <SettingsField label="Slug halaman publik" hint="Bagian akhir alamat halaman toko."><input value={form.slug ?? ''} onChange={set('slug')} placeholder="warung-bu-sri" className={dashInput} /></SettingsField>
+              <div>
+                <span className="text-sl-label font-semibold text-sl-on-surface">Warna merek</span>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <input aria-label="Pilih warna merek" type="color" value={/^#[0-9a-f]{6}$/i.test(form.brand_color ?? '') ? form.brand_color : '#4c1d95'} onChange={set('brand_color')} className="h-11 w-14 shrink-0 cursor-pointer rounded-sl-md border border-sl-border bg-sl-surface p-1" />
+                  <input aria-label="Kode warna merek" value={form.brand_color ?? ''} onChange={set('brand_color')} className={dashInput} />
+                </div>
+              </div>
+              <div className="sm:col-span-2">
+                <span className="text-sl-label font-semibold text-sl-on-surface">Logo usaha</span>
+                <div className="mt-1.5 flex flex-wrap items-center gap-3 rounded-sl-md border border-sl-border bg-sl-neutral/25 p-3">
+                  {logoUrl && <img src={logoUrl} alt="Logo usaha" className="h-12 w-12 rounded-lg border border-sl-border object-cover" />}
+                  <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-sl-border bg-sl-surface px-3 text-sl-label font-semibold focus-within:outline-2 focus-within:outline-sl-primary">
+                    <IconExternal className="h-4 w-4 text-sl-primary" /> {logoUrl ? 'Ganti logo' : 'Pilih logo'}
+                    <input type="file" accept="image/*" onChange={uploadLogo} disabled={busy} className="sr-only" />
+                  </label>
+                  {logoUrl && <button type="button" disabled={busy}
+                    onClick={() => {
+                      setForm(current => ({ ...current, logo_path: '' }))
+                      setNote('Logo dihapus dari formulir. Simpan profil untuk menerapkan perubahan.')
+                    }}
+                    className="inline-flex min-h-10 items-center rounded-full border border-sl-error/30 px-3 text-sl-label font-semibold text-sl-error hover:bg-sl-error/5 focus-visible:outline-2 focus-visible:outline-sl-error disabled:opacity-50">
+                    Hapus logo
+                  </button>}
+                </div>
+                <p className="mt-1 text-[12px] text-sl-muted">Perubahan logo diterapkan setelah profil disimpan.</p>
+              </div>
+            </div>
+          </section>
+          <label className="flex cursor-pointer items-center gap-3 rounded-sl-md border border-sl-border bg-sl-neutral/25 p-3">
+            <input type="checkbox" checked={Boolean(form.is_directory_visible)} onChange={set('is_directory_visible')} className="h-4 w-4 accent-sl-primary" />
+            <span><span className="block text-sl-label font-semibold text-sl-on-surface">Tampil di Direktori Publik</span>
+              <span className="block text-[12px] text-sl-muted">Izinkan toko ditampilkan di direktori sesuai status verifikasi.</span></span>
           </label>
-          <label className="text-sl-body">
-            <span className="mb-1.5 block font-sl-body text-sl-label font-semibold text-sl-muted">Logo</span>
-            <input type="file" accept="image/*" onChange={uploadLogo} disabled={busy} className="block w-full font-sl-body text-sl-label text-sl-muted" />
-            {logoUrl && (
-              <img src={logoUrl} alt="Logo usaha" className="mt-2 h-16 w-16 rounded-sl-md border border-sl-border object-cover" />
-            )}
-          </label>
-          <label className="text-sl-body sm:col-span-2">
-            <span className="mb-1.5 block font-sl-body text-sl-label font-semibold text-sl-muted">Deskripsi singkat</span>
-            <textarea value={form.description ?? ''} onChange={set('description')} rows={3} className={dashInput} />
-          </label>
-          <label className="flex items-center gap-2.5 font-sl-body text-sl-body text-sl-on-surface sm:col-span-2 min-h-[44px] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={Boolean(form.is_directory_visible)}
-              onChange={set('is_directory_visible')}
-              className="h-4 w-4 accent-sl-primary"
-            />
-            <span>Tampil di Direktori Publik</span>
-          </label>
-          <div className="sm:col-span-2">
-            <button disabled={busy} className={dashBtnPrimary}>
-              {busy ? 'Menyimpan…' : 'Simpan profil'}
-            </button>
+          <div className="flex justify-end border-t border-sl-border pt-4">
+            <button disabled={busy} className={dashBtnPrimary}>{busy ? 'Menyimpan…' : 'Simpan profil'}</button>
           </div>
         </form>
       </DashPanel>

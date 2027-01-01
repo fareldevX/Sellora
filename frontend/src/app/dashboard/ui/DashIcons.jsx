@@ -9,6 +9,48 @@ const svgProps = (className = 'w-5 h-5') => ({
   'aria-hidden': true,
 })
 
+export function IconFileImport({ className }) {
+  return <svg {...svgProps(className)}>
+    <path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10l-7-7Z" />
+    <path d="M13 3v7h7M8 15h8m-3-3 3 3-3 3" />
+  </svg>
+}
+
+export function IconImageScan({ className }) {
+  return <svg {...svgProps(className)}>
+    <path d="M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m13-5v4a1 1 0 0 1-1 1h-4" />
+    <path d="m6 16 4-5 3 3 2-2 3 4" /><circle cx="15.5" cy="8" r="1.5" />
+  </svg>
+}
+
+export function IconStore({ className }) {
+  return <svg {...svgProps(className)}><path d="M3 9l2-6h14l2 6M4 12v9h16v-9M9 21v-7h6v7" /><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0" /></svg>
+}
+
+export function IconMapPin({ className }) {
+  return <svg {...svgProps(className)}><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></svg>
+}
+
+export function IconPalette({ className }) {
+  return <svg {...svgProps(className)}><path d="M12 3a9 9 0 1 0 0 18h1a2.5 2.5 0 0 0 1.5-4.5 1.5 1.5 0 0 1 1-2.5H18a3 3 0 0 0 3-3c0-4.5-4-8-9-8Z" /><path d="M7.5 10h.01M10 6.5h.01M15 7h.01M18 10h.01" strokeWidth="3" /></svg>
+}
+
+export function IconWallet({ className }) {
+  return <svg {...svgProps(className)}><path d="M20 8V5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h14V8H6a2 2 0 0 1 0-4" /><path d="M20 12h-5a2 2 0 0 0 0 4h5" /><path d="M16 14h.01" /></svg>
+}
+
+export function IconReceivable({ className }) {
+  return <svg {...svgProps(className)}><rect x="4" y="3" width="12" height="18" rx="2" /><path d="M8 7h4M8 11h4m3 5 6-6m-4 0h4v4" /></svg>
+}
+
+export function IconPayable({ className }) {
+  return <svg {...svgProps(className)}><rect x="4" y="3" width="12" height="18" rx="2" /><path d="M8 7h4M8 11h4m9-1-6 6m0-4v4h4" /></svg>
+}
+
+export function IconPackage({ className }) {
+  return <svg {...svgProps(className)}><path d="m12 3 9 5v8l-9 5-9-5V8l9-5Zm0 18v-8m-9-5 9 5 9-5M7.5 5.5l9 5" /></svg>
+}
+
 export function IconSearch({ className }) {
   return <svg {...svgProps(className)}><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg>
 }
